@@ -1,7 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
-    model_name: str = "ollama/llama2"
+    model_name: str = "qwen3.5:9b"
     model_base_url: str = "http://localhost:11434"
 
     model_config = SettingsConfigDict(

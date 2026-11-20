@@ -1,4 +1,4 @@
-from langchine_ollama import ChatOllama
+from langchain_ollama import ChatOllama
 from docuflow.config.settings import settings
 
 llm = ChatOllama(
