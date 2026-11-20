@@ -13,6 +13,10 @@ test:
 test-ingestion:
 	uv run pytest tests/ingestion/ -v
 
+# Run model tests only
+test-models:
+	uv run pytest tests/models/ -v
+
 # Run code quality checks
 lint:
 	uv run ruff check .
