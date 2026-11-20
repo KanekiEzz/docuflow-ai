@@ -1,0 +1,34 @@
+
+.PHONY: install test test-ingestion lint format check run clean
+
+# Install project and development dependencies
+install:
+	uv sync --all-groups
+
+# Run all tests
+test:
+	uv run pytest -v
+
+# Run ingestion tests only
+test-ingestion:
+	uv run pytest tests/ingestion/ -v
+
+# Run code quality checks
+lint:
+	uv run ruff check .
+
+# Format Python files
+format:
+	uv run ruff format .
+
+# Run lint and tests
+check: lint test
+
+# Run the application
+run:
+	uv run python -m docuflow.main
+
+# Remove generated cache files
+clean:
+	find . -type d -name "__pycache__" -exec rm -rf {} +
+	rm -rf .pytest_cache .ruff_cache
