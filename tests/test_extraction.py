@@ -16,7 +16,8 @@ def test_extract_invoice_returns_invoice():
     )
 
     mock_chain = MagicMock()
-    mock_chain.invoke.return_value = expected_invoice
+    # mock_chain.invoke.return_value = expected_invoice
+    mock_chain.invoke.return_value = expected_invoice.model_dump()
 
     with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
         mock_llm.with_structured_output.return_value = mock_chain
@@ -61,3 +62,31 @@ def test_extract_invoice_does_not_call_llm_with_empty_text():
             extract_invoice("")
 
     mock_llm.with_structured_output.assert_not_called()
+    
+    
+# def test_extract_invoice_uses_required_schema():
+#     mock_chain = MagicMock()
+#     mock_chain.invoke.return_value = {}
+
+#     with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+#         mock_llm.with_structured_output.return_value = mock_chain
+
+#         with pytest.raises(InvoiceExtractionError):
+#             extract_invoice("Invoice text")
+
+#     schema = mock_llm.with_structured_output.call_args.args[0]
+
+#     assert schema["required"] == list(schema["properties"].keys())
+
+def test_extract_invoice_uses_required_schema():
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = {}
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        extract_invoice("Invoice text")
+
+    schema = mock_llm.with_structured_output.call_args.args[0]
+
+    assert schema["required"] == list(schema["properties"].keys())

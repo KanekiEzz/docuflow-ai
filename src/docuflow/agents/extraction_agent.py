@@ -16,7 +16,10 @@ def extract_invoice(text: str) -> Invoice:
         )
 
     try:
-        structured_llm = llm.with_structured_output(Invoice)
+        schema = Invoice.model_json_schema()
+        schema["required"] = list(schema["properties"].keys())
+
+        structured_llm = llm.with_structured_output(schema)
 
         result = structured_llm.invoke(
             [
@@ -34,7 +37,7 @@ def extract_invoice(text: str) -> Invoice:
                 message="LLM returned an empty extraction result.",
             )
 
-        return result
+        return Invoice.model_validate(result)
 
     except InvoiceExtractionError:
         raise
