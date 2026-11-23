@@ -17,6 +17,10 @@ test-ingestion:
 test-models:
 	uv run pytest tests/models/ -v
 
+#Run validation tests only
+test-validation:
+	uv run pytest tests/validation/ -v
+
 # Run code quality checks
 lint:
 	uv run ruff check .
