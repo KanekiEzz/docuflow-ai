@@ -8,9 +8,10 @@ class LineItem(BaseModel):
     quantity: Decimal | None = None
     unit_price: Decimal | None = None
     tax_rate: Decimal | None = None
-    line_total: Decimal | None = None
+    net_amount: Decimal | None = None
+    gross_amount: Decimal | None = None
 
-    # @field_validator("quantity", "unit_price", "tax_rate", "line_total")
+    # @field_validator("quantity", "unit_price", "tax_rate", "gross_amount")
     # @classmethod
     # def validate_non_negative(cls, value: Decimal | None) -> Decimal | None:
     #     if value is not None and value < 0:

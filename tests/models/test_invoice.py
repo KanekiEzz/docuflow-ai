@@ -18,7 +18,7 @@ def test_invoice_with_all_fields():
                 description="Laptop",
                 quantity="2",
                 unit_price="500.00",
-                line_total="1000.00",
+                gross_amount="1000.00",
             )
         ],
         subtotal="1000.00",
