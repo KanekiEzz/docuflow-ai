@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 
 class LineItem(BaseModel):
     description: str = Field(min_length=1)
+    sku: str | None = None
     quantity: Decimal | None = None
     unit_price: Decimal | None = None
     tax_rate: Decimal | None = None

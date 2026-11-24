@@ -115,3 +115,36 @@ def test_validation_does_not_modify_extracted_values():
 
     assert invoice.total == original_total
     assert invoice.line_items[0].gross_amount == original_gross
+
+
+
+def test_missing_gross_amount_needs_review():
+    invoice = make_valid_invoice()
+    invoice.line_items[0].gross_amount = None
+    # print("---+--\n",invoice.line_items[0].gross_amount)
+
+    result = validate_invoice(invoice)
+
+    assert result.status == ValidationStatus.NEEDS_REVIEW
+    assert any(
+        finding.code == "MISSING_EXTRACTED_VALUE"
+        and finding.field == "gross_amount"
+        and finding.line_number == 1
+        for finding in result.findings
+    )
+    
+    
+def test_missing_gross_amount_is_ignored_when_source_has_no_gross_column():
+    invoice = make_valid_invoice()
+    invoice.line_items[0].gross_amount = None
+
+    result = validate_invoice(
+        invoice,
+        has_explicit_gross_column=False,
+    )
+
+    assert result.status == ValidationStatus.VALID
+    assert not any(
+        finding.field == "gross_amount"
+        for finding in result.findings
+    )

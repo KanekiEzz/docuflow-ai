@@ -8,6 +8,15 @@ from docuflow.agents.extraction_agent import extract_invoice
 from docuflow.models.invoice import Invoice
 
 
+
+from datetime import date
+from decimal import Decimal
+
+from docuflow.agents.errors import PurchaseOrderExtractionError
+from docuflow.agents.extraction_agent import extract_purchase_order
+from docuflow.models.purchase_order import PurchaseOrder
+
+
 def test_extract_invoice_returns_invoice():
     expected_invoice = Invoice(
         invoice_number="INV-2026-001",
@@ -86,6 +95,109 @@ def test_extract_invoice_uses_required_schema():
         mock_llm.with_structured_output.return_value = mock_chain
 
         extract_invoice("Invoice text")
+
+    schema = mock_llm.with_structured_output.call_args.args[0]
+
+    assert schema["required"] == list(schema["properties"].keys())
+    
+    
+    
+
+def test_extract_purchase_order_returns_purchase_order():
+    expected_po = PurchaseOrder(
+        po_number="PO-2026-001",
+        po_date=date(2026, 8, 1),
+        delivery_date=date(2026, 8, 8),
+        supplier={"name": "Fictional Gulf Foods LLC"},
+        buyer={"name": "Example Grocery Trading LLC"},
+        line_items=[
+            {
+                "sku": "SUP-WAT-330",
+                "description": "Sparkling Water 330ml",
+                "quantity": Decimal("24"),
+                "unit_price": Decimal("2.50"),
+                "tax_rate": Decimal("5"),
+                "net_amount": Decimal("60.00"),
+            }
+        ],
+        subtotal=Decimal("60.00"),
+        tax_amount=Decimal("3.00"),
+        total=Decimal("63.00"),
+        currency="AED",
+    )
+
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = expected_po.model_dump()
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        result = extract_purchase_order("Purchase order text")
+
+    assert isinstance(result, PurchaseOrder)
+    assert result.po_number == "PO-2026-001"
+    assert result.supplier.name == "Fictional Gulf Foods LLC"
+    assert result.buyer.name == "Example Grocery Trading LLC"
+    assert result.line_items[0].sku == "SUP-WAT-330"
+    assert result.total == Decimal("63.00")
+
+
+def test_extract_purchase_order_rejects_empty_text():
+    with pytest.raises(PurchaseOrderExtractionError) as exc_info:
+        extract_purchase_order("")
+
+    assert exc_info.value.code == ExtractionErrorCode.EMPTY_DOCUMENT_TEXT
+
+
+def test_extract_purchase_order_rejects_whitespace_text():
+    with pytest.raises(PurchaseOrderExtractionError) as exc_info:
+        extract_purchase_order("   \n  ")
+
+    assert exc_info.value.code == ExtractionErrorCode.EMPTY_DOCUMENT_TEXT
+
+
+def test_extract_purchase_order_does_not_call_llm_with_empty_text():
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        with pytest.raises(PurchaseOrderExtractionError):
+            extract_purchase_order("")
+
+    mock_llm.with_structured_output.assert_not_called()
+
+
+def test_extract_purchase_order_raises_when_llm_fails():
+    mock_chain = MagicMock()
+    mock_chain.invoke.side_effect = RuntimeError("LLM connection failed")
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        with pytest.raises(PurchaseOrderExtractionError) as exc_info:
+            extract_purchase_order("Purchase order text")
+
+    assert exc_info.value.code == ExtractionErrorCode.LLM_EXTRACTION_FAILED
+
+
+def test_extract_purchase_order_raises_when_llm_returns_none():
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = None
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        with pytest.raises(PurchaseOrderExtractionError) as exc_info:
+            extract_purchase_order("Purchase order text")
+
+    assert exc_info.value.code == ExtractionErrorCode.LLM_EXTRACTION_FAILED
+
+
+def test_extract_purchase_order_uses_required_schema():
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = {}
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        extract_purchase_order("Purchase order text")
 
     schema = mock_llm.with_structured_output.call_args.args[0]
 

@@ -49,3 +49,19 @@ def test_line_item_rejects_empty_description():
 def test_line_item_rejects_missing_description():
     with pytest.raises(ValidationError):
         LineItem()
+        
+        
+        
+def test_line_item_with_sku():
+    item = LineItem(
+        description="Sparkling Water 330ml",
+        sku="SUP-WAT-330",
+    )
+
+    assert item.sku == "SUP-WAT-330"
+
+
+def test_line_item_without_sku():
+    item = LineItem(description="Sparkling Water 330ml")
+
+    assert item.sku is None
