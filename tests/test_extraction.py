@@ -202,3 +202,45 @@ def test_extract_purchase_order_uses_required_schema():
     schema = mock_llm.with_structured_output.call_args.args[0]
 
     assert schema["required"] == list(schema["properties"].keys())
+
+
+
+def test_extract_purchase_order_overrides_incorrect_llm_dates():
+    expected_po = PurchaseOrder(
+        po_number="PO-2026-001",
+        po_date=date(2020, 1, 1),
+        delivery_date=date(2020, 1, 2),
+    )
+
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = expected_po.model_dump()
+
+    source_text = """
+    PO Date: 01 Aug 2026
+    Requested delivery date
+    08 Aug 2026
+    """
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        result = extract_purchase_order(source_text)
+
+    assert result.po_date == date(2026, 8, 1)
+    assert result.delivery_date == date(2026, 8, 8)
+    
+    
+def test_extract_labeled_date_returns_none_when_label_missing():
+    from docuflow.agents.extraction_agent import _extract_labeled_date
+
+    text = "PO Number: PO-2026-001"
+
+    assert _extract_labeled_date(text, "PO Date") is None
+
+
+def test_extract_labeled_date_returns_none_for_invalid_date():
+    from docuflow.agents.extraction_agent import _extract_labeled_date
+
+    text = "PO Date: 32 Aug 2026"
+
+    assert _extract_labeled_date(text, "PO Date") is None
