@@ -1,0 +1,117 @@
+from decimal import Decimal
+
+import pytest
+
+from docuflow.models.invoice import Invoice
+from docuflow.models.line_item import LineItem
+from docuflow.validation.invoice_validator import (
+    ValidationStatus,
+    validate_invoice,
+)
+
+
+def make_valid_invoice() -> Invoice:
+    return Invoice(
+        line_items=[
+            LineItem(
+                description="Keyboard",
+                quantity=Decimal("2"),
+                unit_price=Decimal("100"),
+                tax_rate=Decimal("18"),
+                net_amount=Decimal("200.00"),
+                gross_amount=Decimal("236.00"),
+            )
+        ],
+        subtotal=Decimal("200.00"),
+        tax_amount=Decimal("36.00"),
+        total=Decimal("236.00"),
+    )
+
+
+def test_valid_invoice():
+    result = validate_invoice(make_valid_invoice())
+
+    assert result.status == ValidationStatus.VALID
+    assert result.findings == []
+
+
+def test_invoice_with_amount_mismatch():
+    invoice = make_valid_invoice()
+    invoice.line_items[0].gross_amount = Decimal("250.00")
+
+    result = validate_invoice(invoice)
+
+    assert result.status == ValidationStatus.INVALID
+    assert any(
+        finding.code == "AMOUNT_MISMATCH"
+        and finding.field == "gross_amount"
+        and finding.line_number == 1
+        for finding in result.findings
+    )
+
+
+def test_missing_extracted_value_needs_review():
+    invoice = make_valid_invoice()
+    invoice.tax_amount = None
+
+    result = validate_invoice(invoice)
+
+    assert result.status == ValidationStatus.NEEDS_REVIEW
+    assert any(
+        finding.code == "MISSING_EXTRACTED_VALUE"
+        and finding.field == "tax_amount"
+        for finding in result.findings
+    )
+
+
+def test_missing_calculation_input_needs_review():
+    invoice = make_valid_invoice()
+    invoice.line_items[0].tax_rate = None
+
+    result = validate_invoice(invoice)
+
+    assert result.status == ValidationStatus.NEEDS_REVIEW
+    assert any(
+        finding.code == "CALCULATION_INCOMPLETE"
+        and finding.field == "gross_amount"
+        for finding in result.findings
+    )
+
+
+def test_difference_within_tolerance_is_valid():
+    invoice = make_valid_invoice()
+    invoice.total = Decimal("236.01")
+
+    result = validate_invoice(invoice)
+
+    assert result.status == ValidationStatus.VALID
+    assert result.findings == []
+
+
+def test_empty_invoice_needs_review():
+    result = validate_invoice(Invoice())
+
+    assert result.status == ValidationStatus.NEEDS_REVIEW
+    assert any(
+        finding.code == "NO_LINE_ITEMS"
+        for finding in result.findings
+    )
+
+
+def test_negative_tolerance_is_rejected():
+    with pytest.raises(ValueError, match="Tolerance cannot be negative"):
+        validate_invoice(
+            make_valid_invoice(),
+            tolerance=Decimal("-0.01"),
+        )
+
+
+def test_validation_does_not_modify_extracted_values():
+    invoice = make_valid_invoice()
+    original_total = invoice.total
+    original_gross = invoice.line_items[0].gross_amount
+
+    validate_invoice(invoice)
+
+    assert invoice.total == original_total
+    assert invoice.line_items[0].gross_amount == original_gross

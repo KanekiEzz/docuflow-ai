@@ -3,6 +3,11 @@ from docuflow.agents.errors import (
     ExtractionErrorCode,
     InvoiceExtractionError,
 )
+
+from docuflow.ingestion.normalizer import (
+    has_explicit_line_item_gross_column,
+)
+
 from docuflow.config.prompts import INVOICE_EXTRACTION_SYSTEM_PROMPT
 from docuflow.models.invoice import Invoice
 from docuflow.tools.ollama_client import llm
@@ -37,7 +42,14 @@ def extract_invoice(text: str) -> Invoice:
                 message="LLM returned an empty extraction result.",
             )
 
-        return Invoice.model_validate(result)
+        # return Invoice.model_validate(result)
+        invoice = Invoice.model_validate(result)
+
+        if not has_explicit_line_item_gross_column(text):
+            for line_item in invoice.line_items:
+                line_item.gross_amount = None
+
+        return invoice
 
     except InvoiceExtractionError:
         raise

@@ -51,9 +51,25 @@ Important:
 - Do not calculate subtotal, tax_amount, or total.
 - If the summary value is missing, use null.
 
+AMBIGUOUS AMOUNT COLUMNS:
+- A column named only "Amount" is ambiguous.
+- Do not assume that "Amount" means net_amount or gross_amount.
+- Do not map a generic "Amount" value to either field unless the
+  document explicitly establishes its meaning through a clear label
+  or unambiguous table context.
+- Do not infer that an amount is gross just because a tax rate exists.
+- Do not calculate missing net_amount or gross_amount values.
+- If the meaning of the amount is unclear, set both net_amount
+  and gross_amount to null.
+- Never invent a value to fill an ambiguous field.
+- This rule takes priority over assumptions based on quantity,
+  unit_price, tax_rate, or other monetary values.
+
 CURRENCY:
 Extract the currency only when explicitly indicated.
 Preserve the correct currency code when identifiable.
 
 Return data matching the provided Invoice schema.
 """
+
+

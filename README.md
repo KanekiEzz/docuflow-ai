@@ -101,3 +101,26 @@ data/             # Sample invoice PDFs and batch CSV
 tests/            # Unit and workflow tests
 notebooks/        # Experiments
 ```
+
+
+### Architecture
+```text
+
+PDF
+ ↓
+Loader / OCR
+ ↓
+Document Text
+ ↓
+LLM Extraction
+ ↓
+Extracted Data
+ ↓
+Semantic Normalization
+ ↓
+Invoice Model
+ ↓
+Python Calculations
+ ↓
+Invoice Validation
+```
