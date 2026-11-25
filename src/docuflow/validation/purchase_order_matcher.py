@@ -1,11 +1,12 @@
+
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 
 from docuflow.models.invoice import Invoice
+from docuflow.models.line_item import LineItem
 from docuflow.models.purchase_order import PurchaseOrder
 
-from docuflow.models.line_item import LineItem
 
 DEFAULT_TOLERANCE = Decimal("0.01")
 
@@ -32,16 +33,38 @@ class PurchaseOrderMatchResult:
     findings: list[MatchFinding] = field(default_factory=list)
 
 
+# ---------------------------------------------------------------------
+# Normalization helpers
+# ---------------------------------------------------------------------
 
 def normalize_reference(value: str) -> str:
     """Normalize a document reference for comparison."""
     return value.strip().upper()
 
 
-# def normalize_reference(value: str) -> str:
-#     """Normalize a document reference for comparison."""
-#     return value.strip().upper()
+def normalize_party_name(value: str) -> str:
+    """Normalize a party name for comparison."""
+    return " ".join(value.casefold().split())
 
+
+def normalize_sku(value: str) -> str:
+    """Normalize an SKU for comparison."""
+    return value.strip().upper()
+
+
+def normalize_description(value: str) -> str:
+    """Normalize a product description for comparison."""
+    return " ".join(value.casefold().split())
+
+
+def normalize_currency(value: str) -> str:
+    """Normalize a currency code for comparison."""
+    return value.strip().upper()
+
+
+# ---------------------------------------------------------------------
+# Document-level matching
+# ---------------------------------------------------------------------
 
 def match_po_reference(
     invoice_reference: str | None,
@@ -58,7 +81,9 @@ def match_po_reference(
             po_value=po_reference,
         )
 
-    if normalize_reference(invoice_reference) != normalize_reference(po_reference):
+    if normalize_reference(invoice_reference) != normalize_reference(
+        po_reference
+    ):
         return MatchFinding(
             code="PO_REFERENCE_MISMATCH",
             field="purchase_order_number",
@@ -68,13 +93,6 @@ def match_po_reference(
         )
 
     return None
-
-
-
-
-def normalize_party_name(value: str) -> str:
-    """Normalize a party name for comparison."""
-    return " ".join(value.casefold().split())
 
 
 def match_supplier(
@@ -100,7 +118,9 @@ def match_supplier(
             message="Purchase order supplier name is missing.",
         )
 
-    if normalize_party_name(vendor.name) != normalize_party_name(supplier.name):
+    if normalize_party_name(vendor.name) != normalize_party_name(
+        supplier.name
+    ):
         return MatchFinding(
             code="SUPPLIER_MISMATCH",
             field="supplier",
@@ -110,7 +130,6 @@ def match_supplier(
         )
 
     return None
-
 
 
 def match_supplier_tax_id(
@@ -151,7 +170,6 @@ def match_supplier_tax_id(
     return None
 
 
-
 def match_currency(
     invoice: Invoice,
     purchase_order: PurchaseOrder,
@@ -177,40 +195,40 @@ def match_currency(
             invoice_value=invoice_currency,
         )
 
-    invoice_currency = invoice_currency.strip().upper()
-    po_currency = po_currency.strip().upper()
-
-    if invoice_currency != po_currency:
+    if normalize_currency(invoice_currency) != normalize_currency(
+        po_currency
+    ):
         return MatchFinding(
             code="CURRENCY_MISMATCH",
             field="currency",
             message="Invoice currency does not match the purchase order currency.",
-            invoice_value=invoice.currency,
-            po_value=purchase_order.currency,
+            invoice_value=invoice_currency,
+            po_value=po_currency,
         )
 
     return None
 
 
-
-def normalize_sku(value: str) -> str:
-    """Normalize an SKU for comparison."""
-    return value.strip().upper()
-
-
-def normalize_description(value: str) -> str:
-    """Normalize a product description for comparison."""
-    return " ".join(value.casefold().split())
-
+# ---------------------------------------------------------------------
+# PO line identification
+# ---------------------------------------------------------------------
 
 def find_matching_po_line(
     invoice_item: LineItem,
     po_items: list[LineItem],
     excluded_indices: set[int] | None = None,
 ) -> tuple[int | None, bool]:
-    """Find the matching PO line and indicate whether the result is ambiguous."""
+    """
+    Find the matching PO line.
 
-    excluded_indices = excluded_indices or set()
+    Returns:
+        (index, False): one matching line found.
+        (None, True): multiple matching lines found.
+        (None, False): no matching line found.
+    """
+
+    if excluded_indices is None:
+        excluded_indices = set()
 
     # First, search for an exact SKU match.
     if invoice_item.sku:
@@ -219,7 +237,8 @@ def find_matching_po_line(
             for index, po_item in enumerate(po_items)
             if index not in excluded_indices
             and po_item.sku
-            and normalize_sku(invoice_item.sku) == normalize_sku(po_item.sku)
+            and normalize_sku(invoice_item.sku)
+            == normalize_sku(po_item.sku)
         ]
 
         if len(sku_matches) == 1:
@@ -244,6 +263,31 @@ def find_matching_po_line(
         return None, True
 
     return None, False
+
+
+# ---------------------------------------------------------------------
+# Line-level matching
+# ---------------------------------------------------------------------
+
+def match_line_description(
+    invoice_item: LineItem,
+    po_item: LineItem,
+) -> MatchFinding | None:
+    """Compare invoice and purchase order line descriptions."""
+
+    invoice_description = normalize_description(invoice_item.description)
+    po_description = normalize_description(po_item.description)
+
+    if invoice_description != po_description:
+        return MatchFinding(
+            code="DESCRIPTION_MISMATCH",
+            field="description",
+            message="Invoice line description does not match the PO line description.",
+            invoice_value=invoice_item.description,
+            po_value=po_item.description,
+        )
+
+    return None
 
 
 def match_line_quantity(
@@ -271,6 +315,7 @@ def match_line_quantity(
         )
 
     return None
+
 
 def match_line_unit_price(
     invoice_item: LineItem,
@@ -309,28 +354,6 @@ def match_line_unit_price(
     return None
 
 
-def match_line_description(
-    invoice_item: LineItem,
-    po_item: LineItem,
-) -> MatchFinding | None:
-    """Compare invoice and purchase order line descriptions."""
-
-    invoice_description = normalize_description(invoice_item.description)
-    po_description = normalize_description(po_item.description)
-
-    if invoice_description != po_description:
-        return MatchFinding(
-            code="DESCRIPTION_MISMATCH",
-            field="description",
-            message="Invoice line description does not match the PO line description.",
-            invoice_value=invoice_item.description,
-            po_value=po_item.description,
-        )
-
-    return None
-
-
-
 def match_line_item(
     invoice_item: LineItem,
     po_item: LineItem,
@@ -338,10 +361,10 @@ def match_line_item(
 ) -> list[MatchFinding]:
     """Compare an invoice line with its corresponding PO line."""
 
-    findings = []
+    findings: list[MatchFinding] = []
 
     sku_available = bool(invoice_item.sku and po_item.sku)
-    
+
     if invoice_item.sku and not po_item.sku:
         findings.append(
             MatchFinding(
@@ -364,12 +387,17 @@ def match_line_item(
                 )
             )
     else:
-        description_finding = match_line_description(invoice_item, po_item)
-        if description_finding:
+        description_finding = match_line_description(
+            invoice_item,
+            po_item,
+        )
+
+        if description_finding is not None:
             findings.append(description_finding)
 
     quantity_finding = match_line_quantity(invoice_item, po_item)
-    if quantity_finding:
+
+    if quantity_finding is not None:
         findings.append(quantity_finding)
 
     price_finding = match_line_unit_price(
@@ -377,11 +405,16 @@ def match_line_item(
         po_item,
         tolerance,
     )
-    if price_finding:
+
+    if price_finding is not None:
         findings.append(price_finding)
 
     return findings
 
+
+# ---------------------------------------------------------------------
+# Main purchase order matching
+# ---------------------------------------------------------------------
 
 def match_purchase_order(
     invoice: Invoice,
@@ -390,9 +423,12 @@ def match_purchase_order(
 ) -> PurchaseOrderMatchResult:
     """Compare an invoice against its purchase order."""
 
-    findings = []
+    if tolerance < 0:
+        raise ValueError("Tolerance cannot be negative.")
 
-    # Compare document-level fields
+    findings: list[MatchFinding] = []
+
+    # Compare document-level fields.
     checks = [
         match_po_reference(
             invoice.purchase_order_number,
@@ -403,9 +439,11 @@ def match_purchase_order(
         match_currency(invoice, purchase_order),
     ]
 
-    findings.extend(finding for finding in checks if finding is not None)
+    findings.extend(
+        finding for finding in checks if finding is not None
+    )
 
-    # Handle missing line items
+    # Handle missing line items.
     if not invoice.line_items or not purchase_order.line_items:
         findings.append(
             MatchFinding(
@@ -416,7 +454,7 @@ def match_purchase_order(
         )
 
     else:
-        matched_po_lines = set()
+        matched_po_lines: set[int] = set()
 
         for invoice_item in invoice.line_items:
             po_index, is_ambiguous = find_matching_po_line(
@@ -451,12 +489,18 @@ def match_purchase_order(
                 continue
 
             matched_po_lines.add(po_index)
+
             po_item = purchase_order.line_items[po_index]
 
             findings.extend(
-                match_line_item(invoice_item, po_item, tolerance)
+                match_line_item(
+                    invoice_item,
+                    po_item,
+                    tolerance,
+                )
             )
-        # Extra PO lines require review
+
+        # Extra PO lines require manual review.
         for index, po_item in enumerate(purchase_order.line_items):
             if index not in matched_po_lines:
                 findings.append(
@@ -468,7 +512,7 @@ def match_purchase_order(
                     )
                 )
 
-    # Determine final status
+    # Determine final status.
     mismatch_codes = {
         "PO_REFERENCE_MISMATCH",
         "SUPPLIER_MISMATCH",
@@ -481,10 +525,15 @@ def match_purchase_order(
         "UNMATCHED_INVOICE_LINE",
     }
 
-    if any(finding.code in mismatch_codes for finding in findings):
+    if any(
+        finding.code in mismatch_codes
+        for finding in findings
+    ):
         status = MatchStatus.MISMATCH
+
     elif findings:
         status = MatchStatus.NEEDS_REVIEW
+
     else:
         status = MatchStatus.MATCHED
 
