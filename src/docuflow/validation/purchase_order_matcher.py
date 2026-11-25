@@ -203,46 +203,48 @@ def normalize_description(value: str) -> str:
     return " ".join(value.casefold().split())
 
 
-
-
-
 def find_matching_po_line(
     invoice_item: LineItem,
     po_items: list[LineItem],
     excluded_indices: set[int] | None = None,
-) -> int | None:
-    """Find the index of the PO line corresponding to an invoice line."""
+) -> tuple[int | None, bool]:
+    """Find the matching PO line and indicate whether the result is ambiguous."""
 
     excluded_indices = excluded_indices or set()
 
     # First, search for an exact SKU match.
     if invoice_item.sku:
-        for index, po_item in enumerate(po_items):
-            if index in excluded_indices or not po_item.sku:
-                continue
+        sku_matches = [
+            index
+            for index, po_item in enumerate(po_items)
+            if index not in excluded_indices
+            and po_item.sku
+            and normalize_sku(invoice_item.sku) == normalize_sku(po_item.sku)
+        ]
 
-            if normalize_sku(invoice_item.sku) == normalize_sku(po_item.sku):
-                return index
+        if len(sku_matches) == 1:
+            return sku_matches[0], False
 
-    # Then, search by description.
-    description_matches = []
+        if len(sku_matches) > 1:
+            return None, True
 
-    for index, po_item in enumerate(po_items):
-        if index in excluded_indices:
-            continue
+    # Fall back to description matching.
+    description_matches = [
+        index
+        for index, po_item in enumerate(po_items)
+        if index not in excluded_indices
+        and normalize_description(invoice_item.description)
+        == normalize_description(po_item.description)
+    ]
 
-        if normalize_description(invoice_item.description) == normalize_description(
-            po_item.description
-        ):
-            description_matches.append(index)
-
-    # If there is exactly one candidate, use it.
-    # match_line_item() will detect a possible SKU mismatch.
     if len(description_matches) == 1:
-        return description_matches[0]
+        return description_matches[0], False
 
-    # Multiple candidates are ambiguous: do not guess.
-    return None
+    if len(description_matches) > 1:
+        return None, True
+
+    return None, False
+
 
 def match_line_quantity(
     invoice_item: LineItem,
@@ -339,6 +341,16 @@ def match_line_item(
     findings = []
 
     sku_available = bool(invoice_item.sku and po_item.sku)
+    
+    if invoice_item.sku and not po_item.sku:
+        findings.append(
+            MatchFinding(
+                code="MISSING_PO_SKU",
+                field="sku",
+                message="Purchase order line is missing its SKU.",
+                invoice_value=invoice_item.sku,
+            )
+        )
 
     if sku_available:
         if normalize_sku(invoice_item.sku) != normalize_sku(po_item.sku):
@@ -407,11 +419,25 @@ def match_purchase_order(
         matched_po_lines = set()
 
         for invoice_item in invoice.line_items:
-            po_index = find_matching_po_line(
+            po_index, is_ambiguous = find_matching_po_line(
                 invoice_item,
                 purchase_order.line_items,
                 matched_po_lines,
             )
+
+            if is_ambiguous:
+                findings.append(
+                    MatchFinding(
+                        code="AMBIGUOUS_PO_LINE",
+                        field="line_items",
+                        message=(
+                            "Multiple purchase order lines could match "
+                            "this invoice line. Manual review is required."
+                        ),
+                        invoice_value=invoice_item.description,
+                    )
+                )
+                continue
 
             if po_index is None:
                 findings.append(
@@ -430,7 +456,6 @@ def match_purchase_order(
             findings.extend(
                 match_line_item(invoice_item, po_item, tolerance)
             )
-
         # Extra PO lines require review
         for index, po_item in enumerate(purchase_order.line_items):
             if index not in matched_po_lines:
