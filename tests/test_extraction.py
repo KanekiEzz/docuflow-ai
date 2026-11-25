@@ -117,7 +117,8 @@ def test_extract_purchase_order_returns_purchase_order():
                 "quantity": Decimal("24"),
                 "unit_price": Decimal("2.50"),
                 "tax_rate": Decimal("5"),
-                "net_amount": Decimal("60.00"),
+                # "net_amount": Decimal("60.00"),
+                "net_amount": None,
             }
         ],
         subtotal=Decimal("60.00"),
@@ -140,6 +141,7 @@ def test_extract_purchase_order_returns_purchase_order():
     assert result.buyer.name == "Example Grocery Trading LLC"
     assert result.line_items[0].sku == "SUP-WAT-330"
     assert result.total == Decimal("63.00")
+    assert result.line_items[0].net_amount is None
 
 
 def test_extract_purchase_order_rejects_empty_text():
@@ -244,3 +246,94 @@ def test_extract_labeled_date_returns_none_for_invalid_date():
     text = "PO Date: 32 Aug 2026"
 
     assert _extract_labeled_date(text, "PO Date") is None
+    
+    
+def test_extract_purchase_order_maps_explicit_line_total():
+    expected_po = PurchaseOrder(
+        po_number="PO-2026-001",
+        line_items=[
+            {
+                "sku": "SUP-WAT-330",
+                "description": "Sparkling Water 330ml",
+                "quantity": Decimal("24"),
+                "unit_price": Decimal("2.50"),
+                "tax_rate": Decimal("5"),
+                "net_amount": None,
+            }
+        ],
+        subtotal=Decimal("60.00"),
+        tax_amount=Decimal("3.00"),
+        total=Decimal("63.00"),
+        currency="AED",
+    )
+
+    source_text = """
+    ORDER DETAILS
+    SKU
+    DESCRIPTION
+    QTY
+    UNIT
+    UNIT PRICE
+    TAX
+    LINE TOTAL
+    SUP-WAT-330
+    Sparkling Water 330ml
+    24
+    EA
+    2.50
+    5%
+    60.00
+    Subtotal
+    AED 60.00
+    VAT (5%)
+    AED 3.00
+    TOTAL
+    AED 63.00
+    """
+
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = expected_po.model_dump()
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        result = extract_purchase_order(source_text)
+
+    assert result.line_items[0].net_amount == Decimal("60.00")
+    
+    
+def test_extract_purchase_order_does_not_map_line_total_when_subtotal_mismatches():
+    expected_po = PurchaseOrder(
+        line_items=[
+            {
+                "description": "Sparkling Water 330ml",
+                "net_amount": None,
+            }
+        ],
+        subtotal=Decimal("61.00"),
+        tax_amount=Decimal("3.00"),
+        total=Decimal("64.00"),
+    )
+
+    source_text = """
+    DESCRIPTION
+    UNIT PRICE
+    TAX
+    LINE TOTAL
+    Sparkling Water 330ml
+    2.50
+    5%
+    60.00
+    Subtotal
+    AED 61.00
+    """
+
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = expected_po.model_dump()
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        result = extract_purchase_order(source_text)
+
+    assert result.line_items[0].net_amount is None

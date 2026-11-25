@@ -10,10 +10,16 @@ from docuflow.config.prompts import (
     INVOICE_EXTRACTION_SYSTEM_PROMPT,
     PURCHASE_ORDER_EXTRACTION_SYSTEM_PROMPT,
 )
-from docuflow.ingestion.normalizer import has_explicit_line_item_gross_column
+from docuflow.ingestion.normalizer import (
+    extract_explicit_single_line_total,
+    has_explicit_line_item_gross_column,
+)
+
 from docuflow.models.invoice import Invoice
 from docuflow.models.purchase_order import PurchaseOrder
 from docuflow.tools.ollama_client import llm
+
+
 
 
 # from docuflow.agents.errors import (
@@ -169,6 +175,24 @@ def extract_purchase_order(text: str) -> PurchaseOrder:
 
         if delivery_date is not None:
             po.delivery_date = delivery_date
+            
+            
+        # Map an explicit LINE TOTAL only when financial evidence is consistent.
+        if len(po.line_items) == 1:
+            print("zabbbbbbbba=======================", po)
+            line_total = extract_explicit_single_line_total(text)
+
+            totals_are_consistent = (
+                line_total is not None
+                and po.subtotal is not None
+                and po.tax_amount is not None
+                and po.total is not None
+                and line_total == po.subtotal
+                and po.subtotal + po.tax_amount == po.total
+            )
+
+            if totals_are_consistent:
+                po.line_items[0].net_amount = line_total
 
         return po
 
