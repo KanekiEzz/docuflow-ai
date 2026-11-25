@@ -337,3 +337,40 @@ def test_extract_purchase_order_does_not_map_line_total_when_subtotal_mismatches
         result = extract_purchase_order(source_text)
 
     assert result.line_items[0].net_amount is None
+    
+    
+def test_extract_invoice_extracts_purchase_order_number():
+    expected_invoice = Invoice(
+        invoice_number="INV-2026-001",
+        purchase_order_number="PO-2026-001",
+        total=Decimal("63.00"),
+    )
+
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = expected_invoice.model_dump()
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        result = extract_invoice("Invoice text")
+
+    assert result.invoice_number == "INV-2026-001"
+    assert result.purchase_order_number == "PO-2026-001"
+    
+    
+    
+def test_extract_invoice_returns_none_when_purchase_order_number_is_missing():
+    expected_invoice = Invoice(
+        invoice_number="INV-2026-001",
+        total=Decimal("63.00"),
+    )
+
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = expected_invoice.model_dump()
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+
+        result = extract_invoice("Invoice text without PO reference")
+
+    assert result.purchase_order_number is None

@@ -179,7 +179,7 @@ def extract_purchase_order(text: str) -> PurchaseOrder:
             
         # Map an explicit LINE TOTAL only when financial evidence is consistent.
         if len(po.line_items) == 1:
-            print("zabbbbbbbba=======================", po)
+            # print("zabbbbbbbba=======================", po)
             line_total = extract_explicit_single_line_total(text)
 
             totals_are_consistent = (
