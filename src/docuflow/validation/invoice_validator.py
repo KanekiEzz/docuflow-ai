@@ -1,11 +1,10 @@
-
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 
 from docuflow.models.invoice import Invoice
 from docuflow.validation.calculations import calculate_invoice
-
 
 DEFAULT_TOLERANCE = Decimal("0.01")
 
@@ -14,6 +13,15 @@ class ValidationStatus(StrEnum):
     VALID = "valid"
     INVALID = "invalid"
     NEEDS_REVIEW = "needs_review"
+
+
+@dataclass(frozen=True)
+class ValidationEvidence:
+    source_document: str | None
+    page_number: int | None
+    extracted_field: str
+    original_value: str | Decimal | None
+    snippet: str | None
 
 
 @dataclass
@@ -25,6 +33,7 @@ class ValidationFinding:
     expected: Decimal | None = None
     actual: Decimal | None = None
     difference: Decimal | None = None
+    evidence: list[ValidationEvidence] | None = None
 
 
 @dataclass
@@ -40,6 +49,7 @@ def _compare_amount(
     actual: Decimal | None,
     tolerance: Decimal,
     line_number: int | None = None,
+    evidence: list[ValidationEvidence] | None = None,
 ) -> ValidationFinding | None:
     if expected is None:
         return ValidationFinding(
@@ -47,6 +57,7 @@ def _compare_amount(
             field=field_name,
             message=f"Cannot calculate expected {field_name}.",
             line_number=line_number,
+            evidence=evidence,
         )
 
     if actual is None:
@@ -56,6 +67,7 @@ def _compare_amount(
             message=f"Extracted {field_name} is missing.",
             line_number=line_number,
             expected=expected,
+            evidence=evidence,
         )
 
     difference = abs(expected - actual)
@@ -69,6 +81,7 @@ def _compare_amount(
             expected=expected,
             actual=actual,
             difference=difference,
+            evidence=evidence,
         )
 
     return None
@@ -79,6 +92,7 @@ def validate_invoice(
     tolerance: Decimal = DEFAULT_TOLERANCE,
     *,
     has_explicit_gross_column: bool | None = None,
+    evidence_by_field: Mapping[str, list[ValidationEvidence]] | None = None,
 ) -> InvoiceValidationResult:
     if tolerance < 0:
         raise ValueError("Tolerance cannot be negative.")
@@ -112,6 +126,11 @@ def validate_invoice(
                 actual=getattr(item, field_name),
                 tolerance=tolerance,
                 line_number=index,
+                evidence=(
+                    evidence_by_field.get(f"line_items[{index}].{field_name}")
+                    if evidence_by_field is not None
+                    else None
+                ),
             )
 
             if finding is not None:
@@ -129,6 +148,11 @@ def validate_invoice(
             expected=expected,
             actual=actual,
             tolerance=tolerance,
+            evidence=(
+                evidence_by_field.get(field_name)
+                if evidence_by_field is not None
+                else None
+            ),
         )
 
         if finding is not None:

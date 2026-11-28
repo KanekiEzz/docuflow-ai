@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from decimal import Decimal
 
 import pytest
@@ -5,6 +6,7 @@ import pytest
 from docuflow.models.invoice import Invoice
 from docuflow.models.line_item import LineItem
 from docuflow.validation.invoice_validator import (
+    ValidationEvidence,
     ValidationStatus,
     validate_invoice,
 )
@@ -15,9 +17,9 @@ def make_valid_invoice() -> Invoice:
         line_items=[
             LineItem(
                 description="Keyboard",
-                quantity=Decimal("2"),
-                unit_price=Decimal("100"),
-                tax_rate=Decimal("18"),
+                quantity=Decimal(2),
+                unit_price=Decimal(100),
+                tax_rate=Decimal(18),
                 net_amount=Decimal("200.00"),
                 gross_amount=Decimal("236.00"),
             )
@@ -58,8 +60,7 @@ def test_missing_extracted_value_needs_review():
 
     assert result.status == ValidationStatus.NEEDS_REVIEW
     assert any(
-        finding.code == "MISSING_EXTRACTED_VALUE"
-        and finding.field == "tax_amount"
+        finding.code == "MISSING_EXTRACTED_VALUE" and finding.field == "tax_amount"
         for finding in result.findings
     )
 
@@ -72,8 +73,7 @@ def test_missing_calculation_input_needs_review():
 
     assert result.status == ValidationStatus.NEEDS_REVIEW
     assert any(
-        finding.code == "CALCULATION_INCOMPLETE"
-        and finding.field == "gross_amount"
+        finding.code == "CALCULATION_INCOMPLETE" and finding.field == "gross_amount"
         for finding in result.findings
     )
 
@@ -88,14 +88,24 @@ def test_difference_within_tolerance_is_valid():
     assert result.findings == []
 
 
+def test_difference_above_default_tolerance_is_invalid():
+    invoice = make_valid_invoice()
+    invoice.total = Decimal("236.011")
+
+    result = validate_invoice(invoice)
+
+    assert result.status == ValidationStatus.INVALID
+    assert any(
+        finding.code == "AMOUNT_MISMATCH" and finding.field == "total"
+        for finding in result.findings
+    )
+
+
 def test_empty_invoice_needs_review():
     result = validate_invoice(Invoice())
 
     assert result.status == ValidationStatus.NEEDS_REVIEW
-    assert any(
-        finding.code == "NO_LINE_ITEMS"
-        for finding in result.findings
-    )
+    assert any(finding.code == "NO_LINE_ITEMS" for finding in result.findings)
 
 
 def test_negative_tolerance_is_rejected():
@@ -117,6 +127,54 @@ def test_validation_does_not_modify_extracted_values():
     assert invoice.line_items[0].gross_amount == original_gross
 
 
+def test_validation_finding_includes_supplied_source_evidence():
+    invoice = make_valid_invoice()
+    invoice.total = Decimal("237.00")
+    evidence = ValidationEvidence(
+        source_document="invoice-001.pdf",
+        page_number=2,
+        extracted_field="total",
+        original_value=Decimal("237.00"),
+        snippet="Total: 237.00",
+    )
+
+    result = validate_invoice(
+        invoice,
+        evidence_by_field={"total": [evidence]},
+    )
+
+    finding = next(finding for finding in result.findings if finding.field == "total")
+    assert finding.evidence == [evidence]
+    assert asdict(finding)["evidence"] == [
+        {
+            "source_document": "invoice-001.pdf",
+            "page_number": 2,
+            "extracted_field": "total",
+            "original_value": Decimal("237.00"),
+            "snippet": "Total: 237.00",
+        }
+    ]
+
+
+def test_validation_finding_distinguishes_unavailable_and_empty_evidence():
+    invoice_without_evidence = make_valid_invoice()
+    invoice_without_evidence.total = Decimal("237.00")
+
+    unavailable_result = validate_invoice(invoice_without_evidence)
+    unavailable_finding = next(
+        finding for finding in unavailable_result.findings if finding.field == "total"
+    )
+    assert unavailable_finding.evidence is None
+
+    empty_result = validate_invoice(
+        invoice_without_evidence,
+        evidence_by_field={"total": []},
+    )
+    empty_finding = next(
+        finding for finding in empty_result.findings if finding.field == "total"
+    )
+    assert empty_finding.evidence == []
+
 
 def test_missing_gross_amount_needs_review():
     invoice = make_valid_invoice()
@@ -132,8 +190,8 @@ def test_missing_gross_amount_needs_review():
         and finding.line_number == 1
         for finding in result.findings
     )
-    
-    
+
+
 def test_missing_gross_amount_is_ignored_when_source_has_no_gross_column():
     invoice = make_valid_invoice()
     invoice.line_items[0].gross_amount = None
@@ -144,7 +202,4 @@ def test_missing_gross_amount_is_ignored_when_source_has_no_gross_column():
     )
 
     assert result.status == ValidationStatus.VALID
-    assert not any(
-        finding.field == "gross_amount"
-        for finding in result.findings
-    )
+    assert not any(finding.field == "gross_amount" for finding in result.findings)

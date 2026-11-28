@@ -1,4 +1,3 @@
-
 .PHONY: install test test-ingestion lint format check run clean
 
 # Install project and development dependencies

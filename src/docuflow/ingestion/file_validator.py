@@ -16,7 +16,9 @@ class FileValidationResult(BaseModel):
     error_message: str | None = None
 
 
-def validate_file(file_path: str | Path, max_size_bytes: int = DEFAULT_MAX_FILE_SIZE_BYTES) -> FileValidationResult:
+def validate_file(
+    file_path: str | Path, max_size_bytes: int = DEFAULT_MAX_FILE_SIZE_BYTES
+) -> FileValidationResult:
     path = Path(file_path)
 
     if not path.exists() or not path.is_file():
@@ -74,7 +76,9 @@ def validate_file(file_path: str | Path, max_size_bytes: int = DEFAULT_MAX_FILE_
     )
 
 
-def create_document(file_path: str | Path) -> tuple[Document | None, FileValidationResult]:
+def create_document(
+    file_path: str | Path,
+) -> tuple[Document | None, FileValidationResult]:
     result = validate_file(file_path)
 
     if not result.is_valid:

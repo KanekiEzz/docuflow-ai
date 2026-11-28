@@ -1,17 +1,15 @@
-
 from dataclasses import dataclass, field
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from docuflow.models.invoice import Invoice
 from docuflow.models.line_item import LineItem
 
-
 CENT = Decimal("0.01")
-HUNDRED = Decimal("100")
+HUNDRED = Decimal(100)
 
 
 def round_money(value: Decimal) -> Decimal:
-    """Round a monetary value to two decimal places."""
+    """Round money to two places using the approved ROUND_HALF_UP policy."""
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
@@ -55,12 +53,8 @@ def calculate_line_item(item: LineItem) -> tuple[CalculatedLineItem, list[str]]:
         result.net_amount = round_money(item.quantity * item.unit_price)
 
     if result.net_amount is not None and item.tax_rate is not None:
-        result.tax_amount = round_money(
-            result.net_amount * item.tax_rate / HUNDRED
-        )
-        result.gross_amount = round_money(
-            result.net_amount + result.tax_amount
-        )
+        result.tax_amount = round_money(result.net_amount * item.tax_rate / HUNDRED)
+        result.gross_amount = round_money(result.net_amount + result.tax_amount)
 
     return result, missing_fields
 
@@ -70,7 +64,7 @@ def _sum_if_complete(values: list[Decimal | None]) -> Decimal | None:
     if not values or any(value is None for value in values):
         return None
 
-    return round_money(sum(values, Decimal("0")))
+    return round_money(sum(values, Decimal(0)))
 
 
 def calculate_invoice(invoice: Invoice) -> InvoiceCalculation:
@@ -90,15 +84,9 @@ def calculate_invoice(invoice: Invoice) -> InvoiceCalculation:
                 )
             )
 
-    subtotal = _sum_if_complete(
-        [line.net_amount for line in calculated_lines]
-    )
-    tax_amount = _sum_if_complete(
-        [line.tax_amount for line in calculated_lines]
-    )
-    total = _sum_if_complete(
-        [line.gross_amount for line in calculated_lines]
-    )
+    subtotal = _sum_if_complete([line.net_amount for line in calculated_lines])
+    tax_amount = _sum_if_complete([line.tax_amount for line in calculated_lines])
+    total = _sum_if_complete([line.gross_amount for line in calculated_lines])
 
     return InvoiceCalculation(
         line_items=calculated_lines,

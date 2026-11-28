@@ -1,4 +1,3 @@
-
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -9,21 +8,21 @@ from paddleocr import PaddleOCR
 from pydantic import BaseModel, Field
 
 from docuflow.ingestion.errors import IngestionErrorCode
-
+from docuflow.ingestion.pdf_limits import check_pdf_resources
 
 DEFAULT_OCR_DPI = 200
 
 
 class OCRTextBlock(BaseModel):
     text: str
-    confidence: float
+    confidence: float | None = None
     bounding_box: list[float] | None = None
 
 
 class OCRPageResult(BaseModel):
     page_number: int
     text: str = ""
-    average_confidence: float = 0.0
+    average_confidence: float | None = None
     blocks: list[OCRTextBlock] = Field(default_factory=list)
 
 
@@ -66,7 +65,8 @@ def _parse_prediction(result: Any, page_number: int) -> OCRPageResult:
     raw_result = getattr(result, "json", None)
 
     if not isinstance(raw_result, dict):
-        raise ValueError("Unexpected PaddleOCR result format.")
+        # raise ValueError("Unexpected PaddleOCR result format.")
+        raise TypeError("Unexpected PaddleOCR result format.")
 
     data = raw_result.get("res", raw_result)
 
@@ -80,16 +80,10 @@ def _parse_prediction(result: Any, page_number: int) -> OCRPageResult:
         if not text or not str(text).strip():
             continue
 
-        confidence = (
-            float(scores[index])
-            if index < len(scores)
-            else 0.0
-        )
+        confidence = float(scores[index]) if index < len(scores) else None
 
         bounding_box = (
-            [float(value) for value in boxes[index]]
-            if index < len(boxes)
-            else None
+            [float(value) for value in boxes[index]] if index < len(boxes) else None
         )
 
         blocks.append(
@@ -102,10 +96,11 @@ def _parse_prediction(result: Any, page_number: int) -> OCRPageResult:
 
     page_text = "\n".join(block.text for block in blocks)
 
+    confidence_scores = [block.confidence for block in blocks]
     average_confidence = (
-        sum(block.confidence for block in blocks) / len(blocks)
-        if blocks
-        else 0.0
+        sum(confidence_scores) / len(confidence_scores)
+        if confidence_scores and all(score is not None for score in confidence_scores)
+        else None
     )
 
     return OCRPageResult(
@@ -120,8 +115,9 @@ def perform_ocr(
     file_path: str | Path,
     dpi: int = DEFAULT_OCR_DPI,
     engine: Any | None = None,
+    page_numbers: list[int] | None = None,
 ) -> OCRDocumentResult:
-    """Run OCR on every page of a PDF document."""
+    """Run OCR on every page or on selected 1-based page numbers."""
     path = Path(file_path)
 
     if not path.exists() or not path.is_file():
@@ -137,7 +133,7 @@ def perform_ocr(
 
     try:
         pdf = pymupdf.open(path)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - PDF/OCR integration boundary
         return OCRDocumentResult(
             is_success=False,
             file_path=path,
@@ -155,27 +151,48 @@ def perform_ocr(
                     error_message="PDF requires a password.",
                 )
 
-            ocr_engine = (
-                engine if engine is not None else _get_ocr_engine()
+            selected_pages = (
+                set(page_numbers)
+                if page_numbers is not None
+                else set(range(1, pdf.page_count + 1))
             )
 
+            if any(number < 1 or number > pdf.page_count for number in selected_pages):
+                raise ValueError("Page numbers must be within the PDF page range.")
+
+            resource_violation = check_pdf_resources(
+                pdf,
+                dpi=dpi,
+                page_numbers=selected_pages,
+            )
+            if resource_violation is not None:
+                return OCRDocumentResult(
+                    is_success=False,
+                    file_path=path,
+                    page_count=pdf.page_count,
+                    error_code=resource_violation.error_code,
+                    error_message=resource_violation.message,
+                )
+
+            ocr_engine = engine if engine is not None else _get_ocr_engine()
             page_results: list[OCRPageResult] = []
 
-            for page_index, page in enumerate(pdf):
+            for page_number in sorted(selected_pages):
+                page = pdf[page_number - 1]
                 image = _render_page(page, dpi)
                 predictions = ocr_engine.predict(input=image)
 
-                for prediction in predictions:
+                page_predictions = list(predictions)
+                if not page_predictions:
+                    page_results.append(OCRPageResult(page_number=page_number))
+                    continue
+
+                for prediction in page_predictions:
                     page_results.append(
-                        _parse_prediction(
-                            prediction,
-                            page_number=page_index + 1,
-                        )
+                        _parse_prediction(prediction, page_number=page_number)
                     )
 
-            full_text = "\n\n".join(
-                page.text for page in page_results if page.text
-            )
+            full_text = "\n\n".join(page.text for page in page_results if page.text)
 
             return OCRDocumentResult(
                 is_success=True,
@@ -185,7 +202,7 @@ def perform_ocr(
                 pages=page_results,
             )
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - PDF/OCR integration boundary
         return OCRDocumentResult(
             is_success=False,
             file_path=path,

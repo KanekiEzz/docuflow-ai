@@ -17,9 +17,9 @@ def test_purchase_order_with_all_fields():
             LineItem(
                 sku="SUP-WAT-330",
                 description="Sparkling Water 330ml",
-                quantity=Decimal("24"),
+                quantity=Decimal(24),
                 unit_price=Decimal("2.50"),
-                tax_rate=Decimal("5"),
+                tax_rate=Decimal(5),
                 net_amount=Decimal("60.00"),
             )
         ],
@@ -33,7 +33,7 @@ def test_purchase_order_with_all_fields():
     assert po.supplier.name == "Fictional Gulf Foods LLC"
     assert po.buyer.name == "Example Grocery Trading LLC"
     assert po.line_items[0].sku == "SUP-WAT-330"
-    assert po.line_items[0].quantity == Decimal("24")
+    assert po.line_items[0].quantity == Decimal(24)
     assert po.total == Decimal("63.00")
 
 
@@ -50,9 +50,7 @@ def test_purchase_order_has_independent_line_items():
     first = PurchaseOrder()
     second = PurchaseOrder()
 
-    first.line_items.append(
-        LineItem(description="Sparkling Water 330ml")
-    )
+    first.line_items.append(LineItem(description="Sparkling Water 330ml"))
 
     assert len(first.line_items) == 1
     assert len(second.line_items) == 0

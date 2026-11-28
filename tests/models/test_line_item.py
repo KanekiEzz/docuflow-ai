@@ -16,9 +16,9 @@ def test_line_item_with_all_fields():
     )
 
     assert item.description == "Laptop"
-    assert item.quantity == Decimal("2")
+    assert item.quantity == Decimal(2)
     assert item.unit_price == Decimal("500.00")
-    assert item.tax_rate == Decimal("10")
+    assert item.tax_rate == Decimal(10)
     assert item.gross_amount == Decimal("1000.00")
 
 
@@ -49,9 +49,8 @@ def test_line_item_rejects_empty_description():
 def test_line_item_rejects_missing_description():
     with pytest.raises(ValidationError):
         LineItem()
-        
-        
-        
+
+
 def test_line_item_with_sku():
     item = LineItem(
         description="Sparkling Water 330ml",

@@ -13,7 +13,7 @@ def extract_with_mocked_llm(document_text: str, result: dict):
         return extract_invoice(document_text)
 
 
-def test_generic_amount_does_not_create_gross_amount():
+def test_generic_amount_clears_net_and_gross_amounts():
     document_text = """
     Description
     Qty
@@ -45,8 +45,63 @@ def test_generic_amount_does_not_create_gross_amount():
 
     line = invoice.line_items[0]
 
-    assert line.net_amount == Decimal("370.00")
+    assert line.net_amount is None
     assert line.gross_amount is None
+
+
+def test_explicit_multiline_net_amount_preserves_only_net_amount():
+    document_text = """
+    Description
+    Qty
+    Net
+    Amount
+
+    Printer
+    2
+    370.00
+    """
+
+    result = {
+        "line_items": [
+            {
+                "description": "Printer",
+                "quantity": "2",
+                "net_amount": "370.00",
+                "gross_amount": "436.60",
+            }
+        ]
+    }
+
+    invoice = extract_with_mocked_llm(document_text, result)
+
+    assert invoice.line_items[0].net_amount == Decimal("370.00")
+    assert invoice.line_items[0].gross_amount is None
+
+
+def test_explicit_gross_amount_preserves_only_gross_amount():
+    document_text = """
+    Description | Qty | Gross Amount
+
+    Printer
+    2
+    436.60
+    """
+
+    result = {
+        "line_items": [
+            {
+                "description": "Printer",
+                "quantity": "2",
+                "net_amount": "370.00",
+                "gross_amount": "436.60",
+            }
+        ]
+    }
+
+    invoice = extract_with_mocked_llm(document_text, result)
+
+    assert invoice.line_items[0].net_amount is None
+    assert invoice.line_items[0].gross_amount == Decimal("436.60")
 
 
 def test_explicit_gross_worth_is_preserved():
@@ -79,8 +134,40 @@ def test_explicit_gross_worth_is_preserved():
 
     invoice = extract_with_mocked_llm(document_text, result)
 
+    assert invoice.line_items[0].net_amount == Decimal("370.00")
     assert invoice.line_items[0].gross_amount == Decimal("436.60")
 
+
+def test_no_explicit_net_or_gross_column_clears_both_amounts():
+    document_text = """
+    Description
+    Qty
+    Unit Price
+    Tax Rate
+
+    Printer
+    2
+    185.00
+    18%
+    """
+
+    result = {
+        "line_items": [
+            {
+                "description": "Printer",
+                "quantity": "2",
+                "unit_price": "185.00",
+                "tax_rate": "18",
+                "net_amount": "370.00",
+                "gross_amount": "436.60",
+            }
+        ]
+    }
+
+    invoice = extract_with_mocked_llm(document_text, result)
+
+    assert invoice.line_items[0].net_amount is None
+    assert invoice.line_items[0].gross_amount is None
 
 
 def test_summary_gross_worth_does_not_count_as_line_item_column():
@@ -121,9 +208,8 @@ def test_summary_gross_worth_does_not_count_as_line_item_column():
 
     invoice = extract_with_mocked_llm(document_text, result)
 
+    assert invoice.line_items[0].net_amount is None
     assert invoice.line_items[0].gross_amount is None
-
-
 
 
 def test_explicit_gross_worth_on_same_header_line():
@@ -149,4 +235,29 @@ def test_explicit_gross_worth_on_same_header_line():
 
     invoice = extract_with_mocked_llm(document_text, result)
 
+    assert invoice.line_items[0].net_amount == Decimal("370.00")
     assert invoice.line_items[0].gross_amount == Decimal("436.60")
+
+
+def test_parenthetical_currency_does_not_hide_explicit_net_amount():
+    document_text = """
+    Description | Qty | Net Amount (USD)
+    Printer
+    2
+    370.00
+    """
+    result = {
+        "line_items": [
+            {
+                "description": "Printer",
+                "quantity": "2",
+                "net_amount": "370.00",
+                "gross_amount": "436.60",
+            }
+        ]
+    }
+
+    invoice = extract_with_mocked_llm(document_text, result)
+
+    assert invoice.line_items[0].net_amount == Decimal("370.00")
+    assert invoice.line_items[0].gross_amount is None

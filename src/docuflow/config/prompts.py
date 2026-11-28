@@ -1,4 +1,3 @@
-
 INVOICE_EXTRACTION_SYSTEM_PROMPT = """
 You are an invoice data extraction assistant.
 
