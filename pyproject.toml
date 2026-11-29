@@ -1,7 +1,7 @@
 [project]
 name = "docuflow-ai"
 version = "0.1.0"
-description = "Intelligent document processing for invoices and purchase orders"
+description = "Invoice document processing with PDF ingestion, OCR, and extraction"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [

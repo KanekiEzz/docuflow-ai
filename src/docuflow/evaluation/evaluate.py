@@ -3,25 +3,19 @@ from pydantic import BaseModel
 from docuflow.evaluation.dataset import EvaluationCase
 from docuflow.evaluation.metrics import AccuracyScore, accuracy_score, field_accuracy
 from docuflow.models.invoice import Invoice
-from docuflow.models.purchase_order import PurchaseOrder
 from docuflow.validation.invoice_validator import ValidationStatus
-from docuflow.validation.purchase_order_matcher import MatchStatus
 
 
 class EvaluationOutcome(BaseModel):
     case_id: str
     invoice: Invoice | None
-    purchase_order: PurchaseOrder | None
     validation_status: ValidationStatus | None
-    match_status: MatchStatus | None
     review_required: bool
 
 
 class EvaluationReport(BaseModel):
     invoice_fields: dict[str, AccuracyScore]
-    purchase_order_fields: dict[str, AccuracyScore]
     validation_status: AccuracyScore
-    matching_status: AccuracyScore
     review_routing: AccuracyScore
 
 
@@ -29,7 +23,7 @@ def evaluate_cases(
     cases: list[EvaluationCase],
     outcomes: list[EvaluationOutcome],
 ) -> EvaluationReport:
-    """Compare explicit ground truth with supplied outputs; never call an LLM."""
+    """Compare invoice ground truth with supplied outputs; never call an LLM."""
     case_ids = [case.case_id for case in cases]
     outcome_ids = [outcome.case_id for outcome in outcomes]
 
@@ -47,21 +41,10 @@ def evaluate_cases(
             [case.expected_invoice for case in cases],
             [outcomes_by_id[case.case_id].invoice for case in cases],
         ),
-        purchase_order_fields=field_accuracy(
-            [case.expected_purchase_order for case in cases],
-            [outcomes_by_id[case.case_id].purchase_order for case in cases],
-        ),
         validation_status=accuracy_score(
             sum(
                 outcomes_by_id[case.case_id].validation_status
                 == case.expected_validation_status
-                for case in cases
-            ),
-            len(cases),
-        ),
-        matching_status=accuracy_score(
-            sum(
-                outcomes_by_id[case.case_id].match_status == case.expected_match_status
                 for case in cases
             ),
             len(cases),

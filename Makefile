@@ -1,18 +1,12 @@
-.PHONY: install test test-ingestion lint format check run clean
+.PHONY: install setup test test-ingestion lint format check run clean
 
 # Install project and development dependencies
 install:
 	uv sync --all-groups $(install_data)
 
 
-# Download external evaluation dataset
-install-data:
-	hf download DevLCodes/three-way-matching-dataset \
-		--repo-type dataset \
-		--local-dir data/three_way_matching
-
-# Install everything
-setup: install install-data
+# Install project dependencies without fetching external datasets
+setup: install
 
 # Run all tests
 test:

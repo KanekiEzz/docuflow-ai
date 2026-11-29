@@ -16,10 +16,3 @@ class InvoiceExtractionError(Exception):
         self.code = code
         self.message = message
         super().__init__(f"{code.value}: {message}")
-
-
-class PurchaseOrderExtractionError(Exception):
-    def __init__(self, code: ExtractionErrorCode, message: str) -> None:
-        self.code = code
-        self.message = message
-        super().__init__(f"{code.value}: {message}")

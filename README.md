@@ -1,16 +1,16 @@
 # DocuFlow AI
 
-DocuFlow AI processes invoice and purchase-order PDFs. Implemented components
-include PDF ingestion with OCR fallback, Pydantic-based invoice and purchase
-order extraction, deterministic invoice validation, and explainable PO matching.
-The HTTP API currently exposes ingestion only; extraction and workflow endpoints
-are not yet available.
+DocuFlow AI processes invoice PDFs. Implemented components include PDF
+validation and ingestion, OCR for pages without embedded text, invoice
+extraction with Ollama, and deterministic invoice calculations and validation.
+The HTTP API currently exposes health and ingestion endpoints; extraction and
+workflow endpoints are not yet available.
 
 ## Requirements
 
 - Python 3.12 or 3.13
 - [uv](https://docs.astral.sh/uv/) for dependency management
-- Ollama for live invoice and PO extraction
+- Ollama for live invoice extraction
 
 PaddleOCR may download model files the first time OCR runs.
 
@@ -55,7 +55,7 @@ variables.
 
 | Variable | Default | Purpose |
 |---|---:|---|
-| `MODEL_NAME` | `qwen3.5:9b` | Ollama model used by extraction functions |
+| `MODEL_NAME` | `qwen3.5:9b` | Ollama model used by invoice extraction |
 | `MODEL_BASE_URL` | `http://localhost:11434` | Ollama server URL |
 | `OCR_REVIEW_CONFIDENCE_THRESHOLD` | `0.90` | OCR page confidence below which ingestion needs review |
 | `MAX_PDF_PAGES` | `200` | Maximum accepted page count |
@@ -76,17 +76,14 @@ not a calibrated measure of extraction accuracy.
 ```text
 PDF validation and parsing
   → OCR for pages without embedded text
-  → Invoice or PO extraction (Ollama)
-  → Deterministic invoice validation
-  → Deterministic PO matching
+  → Invoice extraction (Ollama)
+  → Deterministic invoice calculations and validation
 ```
 
-The extraction functions are callable Python APIs but are not exposed through
-HTTP yet. Invoice validation and PO matching remain separate outcomes. PO
-matching requires an explicit invoice PO reference; no automatic PO lookup is
-provided. LangGraph orchestration and production evaluation remain deferred.
-A synthetic evaluation dataset and metric-comparison API are available; they
-do not invoke Ollama or provide an end-to-end evaluation runner.
+Invoice extraction and validation are callable Python APIs. LangGraph
+orchestration, extraction endpoints, persistent human review, and an
+end-to-end model evaluation runner remain deferred. The synthetic evaluation
+dataset and metric comparison API are deterministic and do not invoke Ollama.
 
 ## Monetary calculation policy
 
@@ -114,26 +111,19 @@ project's sample PDFs.
 
 ```text
 src/docuflow/
-├── agents/       # Extraction, retrieval, and decision components
+├── agents/       # Invoice extraction and decision scaffolding
 ├── config/       # Prompts and validated settings
-├── evaluation/   # Synthetic ground truth and deterministic metric comparison
+├── evaluation/   # Synthetic invoice ground truth and metric comparison
 ├── graph/        # LangGraph scaffolding (not implemented)
 ├── ingestion/    # PDF validation, parsing, and OCR
-├── models/       # Document, invoice, PO, and workflow models
+├── models/       # Document, invoice, line-item, and workflow models
 ├── nodes/        # Workflow node scaffolding
-├── tools/        # Ollama and document search clients
-└── validation/   # Decimal invoice validation and PO matching
+├── tools/        # Ollama client
+└── validation/   # Decimal invoice calculations and validation
 
 tests/            # Focused unit and API tests
 ```
 
-The evaluation API is programmatic: `build_evaluation_dataset()` provides
-synthetic cases, and `evaluate_cases(cases, outcomes)` compares supplied
-invoice/PO predictions, deterministic validation and matching statuses, and
-review-routing decisions. It reports per-field exact-match accuracy and status
-accuracy. It does not call an extraction model, measure latency, or represent a
-production-quality benchmark; the dataset is intentionally small.
-
-The current FastAPI application provides health and PDF-ingestion endpoints
-only. Extraction endpoints, human-review persistence, LangGraph orchestration,
-and an end-to-end model evaluation runner remain future work.
+The current FastAPI application provides health and PDF-ingestion endpoints.
+Extraction endpoints, human-review persistence, LangGraph orchestration, and
+an end-to-end model evaluation runner remain future work.

@@ -9,7 +9,6 @@ from docuflow.models.party import Party
 
 class Invoice(BaseModel):
     invoice_number: str | None = None
-    purchase_order_number: str | None = None
     issue_date: date | None = None
     due_date: date | None = None
 

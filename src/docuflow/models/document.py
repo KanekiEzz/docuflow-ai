@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 
 class DocumentType(StrEnum):
     INVOICE = "invoice"
-    PURCHASE_ORDER = "purchase_order"
     UNKNOWN = "unknown"
 
 
