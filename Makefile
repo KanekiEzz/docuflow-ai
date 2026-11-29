@@ -2,7 +2,17 @@
 
 # Install project and development dependencies
 install:
-	uv sync --all-groups
+	uv sync --all-groups $(install_data)
+
+
+# Download external evaluation dataset
+install-data:
+	hf download DevLCodes/three-way-matching-dataset \
+		--repo-type dataset \
+		--local-dir data/three_way_matching
+
+# Install everything
+setup: install install-data
 
 # Run all tests
 test:
