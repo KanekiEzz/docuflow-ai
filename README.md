@@ -127,3 +127,56 @@ tests/            # Focused unit and API tests
 The current FastAPI application provides health and PDF-ingestion endpoints.
 Extraction endpoints, human-review persistence, LangGraph orchestration, and
 an end-to-end model evaluation runner remain future work.
+
+
+```
+docuflow/
+│
+├── ingestion/
+│   ├── loader.py
+│   ├── pdf_parser.py
+│   └── ocr.py
+│
+├── agents/
+│   └── extraction_agent.py
+│
+├── validation/
+│   ├── invoice_validator.py
+│   └── calculations.py
+│
+├── pipeline/
+│   ├── invoice_pipeline.py
+│   ├── results.py
+│   └── errors.py
+│
+└── models/
+    ├── invoice.py
+    └── document.py
+
+
+             START
+               |
+        [Validate Document]
+               |
+        [Ingest PDF + OCR]
+               |
+        [Check Ingestion]
+          /          \
+       Failed      Continue
+         |             |
+       [END]    [Extract Invoice]
+                       |
+                [Validate Invoice]
+                       |
+                [Decision Agent]
+                 /     |      \
+              Valid  Review  Invalid
+                |      |       |
+               END [Human     END
+                    Review]
+                       |
+                 [Apply Review]
+                       |
+                      END
+
+```

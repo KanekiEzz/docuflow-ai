@@ -1,0 +1,236 @@
+diff --git a/src/docuflow/agents/extraction_agent.py b/src/docuflow/agents/extraction_agent.py
+index 2f544a8..250c2d8 100644
+--- a/src/docuflow/agents/extraction_agent.py
++++ b/src/docuflow/agents/extraction_agent.py
+@@ -1,4 +1,5 @@
+ import time
++from dataclasses import dataclass
+ from json import JSONDecodeError
+ from typing import Any, NoReturn
+ 
+@@ -23,6 +24,13 @@ from docuflow.tools.ollama_client import llm
+ ExtractionErrorType = type[InvoiceExtractionError]
+ 
+ 
++@dataclass(frozen=True)
++class InvoiceExtractionResult:
++    invoice: Invoice
++    has_explicit_net_column: bool
++    has_explicit_gross_column: bool
++
++
+ def _is_retryable_model_error(error: Exception) -> bool:
+     if isinstance(
+         error,
+@@ -139,6 +147,10 @@ def _validate_extraction_result(
+ 
+ 
+ def extract_invoice(text: str) -> Invoice:
++    return extract_invoice_with_context(text).invoice
++
++
++def extract_invoice_with_context(text: str) -> InvoiceExtractionResult:
+     if not text or not text.strip():
+         raise InvoiceExtractionError(
+             code=ExtractionErrorCode.EMPTY_DOCUMENT_TEXT,
+@@ -166,16 +178,20 @@ def extract_invoice(text: str) -> Invoice:
+             InvoiceExtractionError,
+         )
+ 
+-        has_net_column = has_explicit_line_item_net_column(text)
+-        has_gross_column = has_explicit_line_item_gross_column(text)
++        has_explicit_net_column = has_explicit_line_item_net_column(text)
++        has_explicit_gross_column = has_explicit_line_item_gross_column(text)
+ 
+         for line_item in invoice.line_items:
+-            if not has_net_column:
++            if not has_explicit_net_column:
+                 line_item.net_amount = None
+-            if not has_gross_column:
++            if not has_explicit_gross_column:
+                 line_item.gross_amount = None
+ 
+-        return invoice
++        return InvoiceExtractionResult(
++            invoice=invoice,
++            has_explicit_net_column=has_explicit_net_column,
++            has_explicit_gross_column=has_explicit_gross_column,
++        )
+ 
+     except InvoiceExtractionError:
+         raise
+diff --git a/src/docuflow/validation/invoice_validator.py b/src/docuflow/validation/invoice_validator.py
+index 1787adc..6b35e9f 100644
+--- a/src/docuflow/validation/invoice_validator.py
++++ b/src/docuflow/validation/invoice_validator.py
+@@ -91,6 +91,7 @@ def validate_invoice(
+     invoice: Invoice,
+     tolerance: Decimal = DEFAULT_TOLERANCE,
+     *,
++    has_explicit_net_column: bool | None = None,
+     has_explicit_gross_column: bool | None = None,
+     evidence_by_field: Mapping[str, list[ValidationEvidence]] | None = None,
+ ) -> InvoiceValidationResult:
+@@ -110,7 +111,10 @@ def validate_invoice(
+ 
+     calculation = calculate_invoice(invoice)
+ 
+-    fields_to_validate = ["net_amount"]
++    fields_to_validate = []
++
++    if has_explicit_net_column is not False:
++        fields_to_validate.append("net_amount")
+ 
+     if has_explicit_gross_column is not False:
+         fields_to_validate.append("gross_amount")
+diff --git a/tests/test_extraction.py b/tests/test_extraction.py
+index cdda78d..7f89869 100644
+--- a/tests/test_extraction.py
++++ b/tests/test_extraction.py
+@@ -11,7 +11,10 @@ from docuflow.agents.errors import (
+     ExtractionErrorCode,
+     InvoiceExtractionError,
+ )
+-from docuflow.agents.extraction_agent import extract_invoice
++from docuflow.agents.extraction_agent import (
++    extract_invoice,
++    extract_invoice_with_context,
++)
+ from docuflow.config.settings import settings
+ from docuflow.models.invoice import Invoice
+ from docuflow.tools.ollama_client import llm
+@@ -21,7 +24,7 @@ EXTRACTION_CASES = [
+ ]
+ 
+ 
+-def test_extract_invoice_returns_invoice():
++def test_extract_invoice_remains_backward_compatible():
+     expected_invoice = Invoice(
+         invoice_number="INV-2026-001",
+         currency="MAD",
+@@ -40,6 +43,75 @@ def test_extract_invoice_returns_invoice():
+     assert result.total == 1200
+ 
+ 
++def test_extract_invoice_with_context_preserves_explicit_net_amount():
++    expected_invoice = Invoice(
++        line_items=[
++            {
++                "description": "Widget",
++                "net_amount": "10.00",
++                "gross_amount": "12.00",
++            }
++        ]
++    )
++    mock_chain = MagicMock()
++    mock_chain.invoke.return_value = expected_invoice.model_dump()
++
++    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
++        mock_llm.with_structured_output.return_value = mock_chain
++        result = extract_invoice_with_context("Description Net Amount\nWidget 10.00")
++
++    assert result.has_explicit_net_column is True
++    assert result.has_explicit_gross_column is False
++    assert result.invoice.line_items[0].net_amount == 10
++    assert result.invoice.line_items[0].gross_amount is None
++
++
++def test_extract_invoice_with_context_preserves_explicit_gross_amount():
++    expected_invoice = Invoice(
++        line_items=[
++            {
++                "description": "Widget",
++                "net_amount": "10.00",
++                "gross_amount": "12.00",
++            }
++        ]
++    )
++    mock_chain = MagicMock()
++    mock_chain.invoke.return_value = expected_invoice.model_dump()
++
++    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
++        mock_llm.with_structured_output.return_value = mock_chain
++        result = extract_invoice_with_context("Description Gross Amount\nWidget 12.00")
++
++    assert result.has_explicit_net_column is False
++    assert result.has_explicit_gross_column is True
++    assert result.invoice.line_items[0].net_amount is None
++    assert result.invoice.line_items[0].gross_amount == 12
++
++
++def test_extract_invoice_with_context_clears_amounts_for_generic_amount_column():
++    expected_invoice = Invoice(
++        line_items=[
++            {
++                "description": "Widget",
++                "net_amount": "10.00",
++                "gross_amount": "12.00",
++            }
++        ]
++    )
++    mock_chain = MagicMock()
++    mock_chain.invoke.return_value = expected_invoice.model_dump()
++
++    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
++        mock_llm.with_structured_output.return_value = mock_chain
++        result = extract_invoice_with_context("Description Amount\nWidget 10.00")
++
++    assert result.has_explicit_net_column is False
++    assert result.has_explicit_gross_column is False
++    assert result.invoice.line_items[0].net_amount is None
++    assert result.invoice.line_items[0].gross_amount is None
++
++
+ def test_extract_invoice_rejects_empty_text():
+     with pytest.raises(InvoiceExtractionError) as exc_info:
+         extract_invoice("")
+diff --git a/tests/validation/test_invoice_validator.py b/tests/validation/test_invoice_validator.py
+index fdb68f1..d28bc24 100644
+--- a/tests/validation/test_invoice_validator.py
++++ b/tests/validation/test_invoice_validator.py
+@@ -203,3 +203,45 @@ def test_missing_gross_amount_is_ignored_when_source_has_no_gross_column():
+ 
+     assert result.status == ValidationStatus.VALID
+     assert not any(finding.field == "gross_amount" for finding in result.findings)
++
++
++def test_missing_net_amount_is_ignored_when_source_has_no_net_column():
++    invoice = make_valid_invoice()
++    invoice.line_items[0].net_amount = None
++
++    result = validate_invoice(
++        invoice,
++        has_explicit_net_column=False,
++    )
++
++    assert not any(finding.field == "net_amount" for finding in result.findings)
++
++
++def test_net_amount_is_validated_when_source_has_net_column():
++    invoice = make_valid_invoice()
++    invoice.line_items[0].net_amount = None
++
++    result = validate_invoice(
++        invoice,
++        has_explicit_net_column=True,
++    )
++
++    assert any(
++        finding.code == "MISSING_EXTRACTED_VALUE"
++        and finding.field == "net_amount"
++        for finding in result.findings
++    )
++
++
++def test_missing_net_amount_needs_review_by_default():
++    invoice = make_valid_invoice()
++    invoice.line_items[0].net_amount = None
++
++    result = validate_invoice(invoice)
++
++    assert result.status == ValidationStatus.NEEDS_REVIEW
++    assert any(
++        finding.code == "MISSING_EXTRACTED_VALUE"
++        and finding.field == "net_amount"
++        for finding in result.findings
++    )

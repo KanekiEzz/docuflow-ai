@@ -11,7 +11,10 @@ from docuflow.agents.errors import (
     ExtractionErrorCode,
     InvoiceExtractionError,
 )
-from docuflow.agents.extraction_agent import extract_invoice
+from docuflow.agents.extraction_agent import (
+    extract_invoice,
+    extract_invoice_with_context,
+)
 from docuflow.config.settings import settings
 from docuflow.models.invoice import Invoice
 from docuflow.tools.ollama_client import llm
@@ -21,7 +24,7 @@ EXTRACTION_CASES = [
 ]
 
 
-def test_extract_invoice_returns_invoice():
+def test_extract_invoice_remains_backward_compatible():
     expected_invoice = Invoice(
         invoice_number="INV-2026-001",
         currency="MAD",
@@ -38,6 +41,75 @@ def test_extract_invoice_returns_invoice():
     assert isinstance(result, Invoice)
     assert result.invoice_number == "INV-2026-001"
     assert result.total == 1200
+
+
+def test_extract_invoice_with_context_preserves_explicit_net_amount():
+    expected_invoice = Invoice(
+        line_items=[
+            {
+                "description": "Widget",
+                "net_amount": "10.00",
+                "gross_amount": "12.00",
+            }
+        ]
+    )
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = expected_invoice.model_dump()
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+        result = extract_invoice_with_context("Description Net Amount\nWidget 10.00")
+
+    assert result.has_explicit_net_column is True
+    assert result.has_explicit_gross_column is False
+    assert result.invoice.line_items[0].net_amount == 10
+    assert result.invoice.line_items[0].gross_amount is None
+
+
+def test_extract_invoice_with_context_preserves_explicit_gross_amount():
+    expected_invoice = Invoice(
+        line_items=[
+            {
+                "description": "Widget",
+                "net_amount": "10.00",
+                "gross_amount": "12.00",
+            }
+        ]
+    )
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = expected_invoice.model_dump()
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+        result = extract_invoice_with_context("Description Gross Amount\nWidget 12.00")
+
+    assert result.has_explicit_net_column is False
+    assert result.has_explicit_gross_column is True
+    assert result.invoice.line_items[0].net_amount is None
+    assert result.invoice.line_items[0].gross_amount == 12
+
+
+def test_extract_invoice_with_context_clears_amounts_for_generic_amount_column():
+    expected_invoice = Invoice(
+        line_items=[
+            {
+                "description": "Widget",
+                "net_amount": "10.00",
+                "gross_amount": "12.00",
+            }
+        ]
+    )
+    mock_chain = MagicMock()
+    mock_chain.invoke.return_value = expected_invoice.model_dump()
+
+    with patch("docuflow.agents.extraction_agent.llm") as mock_llm:
+        mock_llm.with_structured_output.return_value = mock_chain
+        result = extract_invoice_with_context("Description Amount\nWidget 10.00")
+
+    assert result.has_explicit_net_column is False
+    assert result.has_explicit_gross_column is False
+    assert result.invoice.line_items[0].net_amount is None
+    assert result.invoice.line_items[0].gross_amount is None
 
 
 def test_extract_invoice_rejects_empty_text():

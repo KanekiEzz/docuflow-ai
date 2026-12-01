@@ -1,4 +1,5 @@
 import time
+from dataclasses import dataclass
 from json import JSONDecodeError
 from typing import Any, NoReturn
 
@@ -21,6 +22,13 @@ from docuflow.models.invoice import Invoice
 from docuflow.tools.ollama_client import llm
 
 ExtractionErrorType = type[InvoiceExtractionError]
+
+
+@dataclass(frozen=True)
+class InvoiceExtractionResult:
+    invoice: Invoice
+    has_explicit_net_column: bool
+    has_explicit_gross_column: bool
 
 
 def _is_retryable_model_error(error: Exception) -> bool:
@@ -139,6 +147,10 @@ def _validate_extraction_result(
 
 
 def extract_invoice(text: str) -> Invoice:
+    return extract_invoice_with_context(text).invoice
+
+
+def extract_invoice_with_context(text: str) -> InvoiceExtractionResult:
     if not text or not text.strip():
         raise InvoiceExtractionError(
             code=ExtractionErrorCode.EMPTY_DOCUMENT_TEXT,
@@ -166,16 +178,20 @@ def extract_invoice(text: str) -> Invoice:
             InvoiceExtractionError,
         )
 
-        has_net_column = has_explicit_line_item_net_column(text)
-        has_gross_column = has_explicit_line_item_gross_column(text)
+        has_explicit_net_column = has_explicit_line_item_net_column(text)
+        has_explicit_gross_column = has_explicit_line_item_gross_column(text)
 
         for line_item in invoice.line_items:
-            if not has_net_column:
+            if not has_explicit_net_column:
                 line_item.net_amount = None
-            if not has_gross_column:
+            if not has_explicit_gross_column:
                 line_item.gross_amount = None
 
-        return invoice
+        return InvoiceExtractionResult(
+            invoice=invoice,
+            has_explicit_net_column=has_explicit_net_column,
+            has_explicit_gross_column=has_explicit_gross_column,
+        )
 
     except InvoiceExtractionError:
         raise

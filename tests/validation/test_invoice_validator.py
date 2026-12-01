@@ -203,3 +203,45 @@ def test_missing_gross_amount_is_ignored_when_source_has_no_gross_column():
 
     assert result.status == ValidationStatus.VALID
     assert not any(finding.field == "gross_amount" for finding in result.findings)
+
+
+def test_missing_net_amount_is_ignored_when_source_has_no_net_column():
+    invoice = make_valid_invoice()
+    invoice.line_items[0].net_amount = None
+
+    result = validate_invoice(
+        invoice,
+        has_explicit_net_column=False,
+    )
+
+    assert not any(finding.field == "net_amount" for finding in result.findings)
+
+
+def test_net_amount_is_validated_when_source_has_net_column():
+    invoice = make_valid_invoice()
+    invoice.line_items[0].net_amount = None
+
+    result = validate_invoice(
+        invoice,
+        has_explicit_net_column=True,
+    )
+
+    assert any(
+        finding.code == "MISSING_EXTRACTED_VALUE"
+        and finding.field == "net_amount"
+        for finding in result.findings
+    )
+
+
+def test_missing_net_amount_needs_review_by_default():
+    invoice = make_valid_invoice()
+    invoice.line_items[0].net_amount = None
+
+    result = validate_invoice(invoice)
+
+    assert result.status == ValidationStatus.NEEDS_REVIEW
+    assert any(
+        finding.code == "MISSING_EXTRACTED_VALUE"
+        and finding.field == "net_amount"
+        for finding in result.findings
+    )

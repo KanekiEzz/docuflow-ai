@@ -91,6 +91,7 @@ def validate_invoice(
     invoice: Invoice,
     tolerance: Decimal = DEFAULT_TOLERANCE,
     *,
+    has_explicit_net_column: bool | None = None,
     has_explicit_gross_column: bool | None = None,
     evidence_by_field: Mapping[str, list[ValidationEvidence]] | None = None,
 ) -> InvoiceValidationResult:
@@ -110,7 +111,10 @@ def validate_invoice(
 
     calculation = calculate_invoice(invoice)
 
-    fields_to_validate = ["net_amount"]
+    fields_to_validate = []
+
+    if has_explicit_net_column is not False:
+        fields_to_validate.append("net_amount")
 
     if has_explicit_gross_column is not False:
         fields_to_validate.append("gross_amount")

@@ -24,6 +24,10 @@ test-models:
 test-validation:
 	uv run pytest tests/validation/ -v
 
+#Run pipeline tests only
+test-pipeline:
+	uv run pytest tests/pipeline/ -v
+
 # Run code quality checks
 lint:
 	uv run ruff check .
