@@ -5,6 +5,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from docuflow.graph.workflow import invoice_workflow
@@ -191,6 +192,70 @@ async def process_invoice_document(
     finally:
         if upload_path is not None:
             upload_path.unlink(missing_ok=True)
+            
+            
+
+@app.post(
+    "/documents/reviews/{thread_id}",
+    response_model=InvoiceProcessingResponse,
+)
+async def submit_invoice_review(
+    thread_id: str,
+    review_request: HumanReviewRequest,
+) -> InvoiceProcessingResponse:
+    config = get_workflow_config(thread_id)
+
+    snapshot = await asyncio.to_thread(
+        invoice_workflow.get_state,
+        config,
+    )
+
+    if not snapshot.values:
+        raise HTTPException(
+            status_code=404,
+            detail="Workflow not found.",
+        )
+
+    is_waiting_for_review = any(
+        task.interrupts for task in snapshot.tasks
+    )
+
+    if not is_waiting_for_review:
+        raise HTTPException(
+            status_code=409,
+            detail="Workflow is not waiting for human review.",
+        )
+
+    final_state = await asyncio.to_thread(
+        invoice_workflow.invoke,
+        Command(
+            resume={
+                "decision": review_request.decision,
+                "feedback": review_request.feedback,
+            }
+        ),
+        config,
+    )
+
+    result = final_state.get("result")
+
+    if result is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Workflow completed without a processing result.",
+        )
+
+    interrupts = final_state.get("__interrupt__", [])
+
+    return InvoiceProcessingResponse(
+        thread_id=thread_id,
+        status=result.status,
+        result=serialize_pipeline_result(result),
+        review_required=bool(interrupts),
+        review=None,
+        review_decision=final_state.get("review_decision"),
+    )
+
 
 
 if __name__ == "__main__":

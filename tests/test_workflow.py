@@ -88,7 +88,10 @@ def test_invoice_workflow_pauses_for_human_review(monkeypatch):
     interrupt_payload = paused_state["__interrupt__"][0].value
 
     assert interrupt_payload["type"] == "invoice_review"
-    assert interrupt_payload["file_path"] == "fake_invoice.pdf"
+    # assert interrupt_payload["file_path"] == "fake_invoice.pdf"
+    # assert interrupt_payload["type"] == "invoice_review"
+    assert "file_path" not in interrupt_payload
+    assert interrupt_payload["invoice_result"]["status"] == "needs_review"
     assert (
         interrupt_payload["invoice_result"]["status"]
         == InvoiceProcessingStatus.NEEDS_REVIEW.value
