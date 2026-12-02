@@ -1,4 +1,3 @@
-
 from docuflow.agents.extraction_agent import InvoiceExtractionResult
 from docuflow.ingestion.loader import IngestionResult
 from docuflow.models.invoice import Invoice

@@ -227,8 +227,7 @@ def test_net_amount_is_validated_when_source_has_net_column():
     )
 
     assert any(
-        finding.code == "MISSING_EXTRACTED_VALUE"
-        and finding.field == "net_amount"
+        finding.code == "MISSING_EXTRACTED_VALUE" and finding.field == "net_amount"
         for finding in result.findings
     )
 
@@ -241,7 +240,6 @@ def test_missing_net_amount_needs_review_by_default():
 
     assert result.status == ValidationStatus.NEEDS_REVIEW
     assert any(
-        finding.code == "MISSING_EXTRACTED_VALUE"
-        and finding.field == "net_amount"
+        finding.code == "MISSING_EXTRACTED_VALUE" and finding.field == "net_amount"
         for finding in result.findings
     )
