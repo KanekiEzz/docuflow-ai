@@ -1,4 +1,3 @@
-
 from docuflow.graph.state import InvoiceWorkflowState
 from docuflow.pipeline.invoice_pipeline import process_invoice
 

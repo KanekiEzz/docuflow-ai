@@ -1,16 +1,22 @@
 import asyncio
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import Any, Literal
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from docuflow.graph.workflow import invoice_workflow
 from docuflow.ingestion.errors import IngestionErrorCode
 from docuflow.ingestion.file_validator import DEFAULT_MAX_FILE_SIZE_BYTES
 from docuflow.ingestion.loader import load_document
 from docuflow.ingestion.ocr import OCRPageResult
 from docuflow.models.document import DocumentStatus
+from docuflow.pipeline.results import (
+    InvoicePipelineResult,
+    InvoiceProcessingStatus,
+)
 
 
 class DocumentIngestionResponse(BaseModel):
@@ -26,7 +32,25 @@ class DocumentIngestionResponse(BaseModel):
     error_message: str | None = None
 
 
+class InvoiceProcessingResponse(BaseModel):
+    thread_id: str
+    status: InvoiceProcessingStatus
+    result: InvoicePipelineResult
+    review_required: bool
+    review: dict[str, Any] | None = None
+    review_decision: Literal["approved", "rejected"] | None = None
+
+
+class HumanReviewRequest(BaseModel):
+    decision: Literal["approved", "rejected"]
+    feedback: str = Field(default="", max_length=2000)
+
+
 app = FastAPI(title="DocuFlow AI")
+
+
+def get_workflow_config(thread_id: str) -> dict:
+    return {"configurable": {"thread_id": thread_id}}
 
 
 @app.get("/health")
@@ -79,6 +103,74 @@ async def ingest_pdf(
             error_code=result.error_code,
             error_message=result.error_message,
         )
+    finally:
+        if upload_path is not None:
+            upload_path.unlink(missing_ok=True)
+
+
+@app.post(
+    "/documents/process",
+    response_model=InvoiceProcessingResponse,
+)
+async def process_invoice_document(
+    request: Request,
+    filename: str = Query(min_length=1),
+) -> InvoiceProcessingResponse:
+    display_filename = filename.replace("\\", "/").rsplit("/", 1)[-1]
+
+    if not display_filename or Path(display_filename).suffix.lower() != ".pdf":
+        raise HTTPException(
+            status_code=422,
+            detail="filename must be a PDF filename.",
+        )
+
+    upload_path: Path | None = None
+    thread_id = str(uuid4())
+
+    try:
+        with NamedTemporaryFile(suffix=".pdf", delete=False) as upload:
+            upload_path = Path(upload.name)
+            received_bytes = 0
+
+            async for chunk in request.stream():
+                received_bytes += len(chunk)
+
+                if received_bytes > DEFAULT_MAX_FILE_SIZE_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="PDF exceeds the maximum allowed file size.",
+                    )
+
+                upload.write(chunk)
+
+        config = get_workflow_config(thread_id)
+
+        final_state = await asyncio.to_thread(
+            invoice_workflow.invoke,
+            {"file_path": str(upload_path)},
+            config,
+        )
+
+        result = final_state.get("result")
+
+        if result is None:
+            raise HTTPException(
+                status_code=500,
+                detail="Workflow completed without a processing result.",
+            )
+
+        interrupts = final_state.get("__interrupt__", [])
+        review_payload = interrupts[0].value if interrupts else None
+
+        return InvoiceProcessingResponse(
+            thread_id=thread_id,
+            status=result.status,
+            result=result,
+            review_required=bool(interrupts),
+            review=review_payload,
+            review_decision=final_state.get("review_decision"),
+        )
+
     finally:
         if upload_path is not None:
             upload_path.unlink(missing_ok=True)

@@ -45,7 +45,7 @@ def process_invoice(file_path: str | Path) -> InvoicePipelineResult:
     # Stage 1: Ingestion
     try:
         ingestion = load_document(file_path)
-    except Exception as exc: # noqa: BLE001 - isolate unexpected errors at stage boundary
+    except Exception as exc:  # noqa: BLE001 - isolate unexpected errors at stage boundary
         return _failed_result(
             stage=PipelineStage.INGESTION,
             error_code=IngestionErrorCode.DOCUMENT_PROCESSING_FAILED.value,
@@ -78,7 +78,7 @@ def process_invoice(file_path: str | Path) -> InvoicePipelineResult:
             error_message=exc.message,
             ingestion=ingestion,
         )
-    except Exception as exc: # noqa: BLE001 - isolate unexpected errors at stage boundary
+    except Exception as exc:  # noqa: BLE001 - isolate unexpected errors at stage boundary
         return _failed_result(
             stage=PipelineStage.EXTRACTION,
             error_code="EXTRACTION_INTERNAL_ERROR",
@@ -93,7 +93,7 @@ def process_invoice(file_path: str | Path) -> InvoicePipelineResult:
             has_explicit_net_column=extraction.has_explicit_net_column,
             has_explicit_gross_column=extraction.has_explicit_gross_column,
         )
-    except Exception as exc: # noqa: BLE001 - isolate unexpected errors at stage boundary
+    except Exception as exc:  # noqa: BLE001 - isolate unexpected errors at stage boundary
         return _failed_result(
             stage=PipelineStage.VALIDATION,
             error_code="VALIDATION_INTERNAL_ERROR",

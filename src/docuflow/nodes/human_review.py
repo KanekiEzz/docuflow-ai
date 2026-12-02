@@ -1,5 +1,6 @@
-from docuflow.graph.state import InvoiceWorkflowState
 from langgraph.types import interrupt
+
+from docuflow.graph.state import InvoiceWorkflowState
 
 
 def human_review_node(state: InvoiceWorkflowState) -> dict:
@@ -19,7 +20,7 @@ def human_review_node(state: InvoiceWorkflowState) -> dict:
     )
 
     if not isinstance(review_response, dict):
-        raise ValueError("Human review response must be a dictionary.")
+        raise TypeError("Human review response must be a dictionary.")
 
     decision = review_response.get("decision")
 
@@ -29,7 +30,7 @@ def human_review_node(state: InvoiceWorkflowState) -> dict:
     feedback = review_response.get("feedback", "")
 
     if not isinstance(feedback, str):
-        raise ValueError("Review feedback must be a string.")
+        raise TypeError("Review feedback must be a string.")
 
     return {
         "review_pending": False,

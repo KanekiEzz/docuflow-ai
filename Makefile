@@ -30,7 +30,8 @@ test-pipeline:
 
 # Run code quality checks
 lint:
-	uv run ruff check .
+	- uv run ruff check .
+	- uv run ruff check --fix .
 
 # Format Python files
 format:
