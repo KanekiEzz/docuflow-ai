@@ -278,4 +278,29 @@ With `make run` running in another terminal:
      -d '{"decision": "approved", "feedback": "Verified totals"}'
    ```
    - `decision` must be `"approved"` or `"rejected"`.
-   - Note: [workflow.py](file:///Users/kaneki/kaneki/docuflow-ai/src/docuflow/graph/workflow.py#L35-L37) uses `InMemorySaver()`, so paused `thread_id`s are lost if the server restarts.
+ 
+
+ - Note: [workflow.py](file:///Users/kaneki/kaneki/docuflow-ai/src/docuflow/graph/workflow.py#L35-L37) uses `InMemorySaver()`, so paused `thread_id`s are lost if the server restarts.
+
+
+1. PostgreSQL: where do we use it?
+    PostgreSQL is the actual relational database.
+    Feature	What PostgreSQL stores
+    LangGraph	Checkpoints, workflow state, interrupts
+    Users	User-related application records
+    Invoices	Invoice number, vendor, totals
+    Validation	Findings, status, evidence
+    Reviews	Decisions and feedback
+    Conversations	Chat history and thread ownership
+    RAG	Embeddings through pgvector
+
+2. Supabase: where do we use it?
+    Supabase service	Where we'll use it
+    Supabase Auth	Signup, login, JWT
+    Supabase Database	Hosted PostgreSQL
+    Supabase Storage	Store uploaded PDF files
+    pgvector	Store and search document embeddings
+    Row Level Security	Restrict database records by user
+
+
+

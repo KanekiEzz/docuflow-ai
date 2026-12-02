@@ -1,4 +1,4 @@
-from langgraph.checkpoint.memory import InMemorySaver
+
 from langgraph.graph import END, START, StateGraph
 
 from docuflow.graph.routing import route_invoice_result
@@ -9,6 +9,7 @@ from docuflow.nodes.review_pending import review_pending_node
 
 
 def build_invoice_workflow(checkpointer=None):
+    """Build the invoice workflow with the supplied checkpointer."""
     builder = StateGraph(InvoiceWorkflowState)
 
     builder.add_node("process_invoice", process_invoice_node)
@@ -30,8 +31,3 @@ def build_invoice_workflow(checkpointer=None):
     builder.add_edge("human_review", END)
 
     return builder.compile(checkpointer=checkpointer)
-
-
-invoice_workflow = build_invoice_workflow(
-    checkpointer=InMemorySaver(),
-)

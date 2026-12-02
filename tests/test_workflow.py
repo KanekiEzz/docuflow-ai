@@ -1,12 +1,16 @@
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from docuflow.graph.workflow import invoice_workflow
+from docuflow.graph.workflow import build_invoice_workflow
 from docuflow.pipeline.results import (
     InvoicePipelineResult,
     InvoiceProcessingStatus,
 )
 
+invoice_workflow = build_invoice_workflow(
+    checkpointer=InMemorySaver(),
+)
 
 def make_config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
