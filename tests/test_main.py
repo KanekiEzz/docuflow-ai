@@ -5,6 +5,12 @@ import pymupdf
 from fastapi.testclient import TestClient
 
 from docuflow import main
+from docuflow.ingestion.loader import IngestionResult
+from docuflow.models.document import Document, DocumentStatus
+from docuflow.pipeline.results import (
+    InvoicePipelineResult,
+    InvoiceProcessingStatus,
+)
 
 
 def create_pdf_bytes(path):
@@ -86,3 +92,117 @@ def test_ingestion_endpoint_rejects_oversized_stream_and_cleans_temp_file(
 
         assert response.status_code == 413
         assert list(tmp_path.iterdir()) == []
+
+
+
+
+def make_pipeline_result(
+    file_path: str,
+    status: InvoiceProcessingStatus,
+) -> InvoicePipelineResult:
+    document_status = (
+        DocumentStatus.NEEDS_REVIEW
+        if status == InvoiceProcessingStatus.NEEDS_REVIEW
+        else DocumentStatus.PARSED
+    )
+
+    return InvoicePipelineResult(
+        status=status,
+        ingestion=IngestionResult(
+            is_success=True,
+            filename="invoice.pdf",
+            document=Document(
+                filename="invoice.pdf",
+                file_path=Path(file_path),
+                status=document_status,
+            ),
+            text="Invoice number: INV-API-001",
+            page_count=1,
+        ),
+    )
+
+
+def test_processing_endpoint_processes_invoice_without_review(
+    tmp_path,
+    monkeypatch,
+):
+    request_pdf = tmp_path / "request.pdf"
+    payload = create_pdf_bytes(request_pdf)
+    temporary_paths = []
+
+    def fake_process_invoice(file_path):
+        temporary_paths.append(Path(file_path))
+        return make_pipeline_result(
+            file_path,
+            InvoiceProcessingStatus.VALID,
+        )
+
+    monkeypatch.setattr(
+        "docuflow.nodes.process_invoice.process_invoice",
+        fake_process_invoice,
+    )
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/documents/process",
+            params={"filename": "invoice.pdf"},
+            content=payload,
+            headers={"content-type": "application/pdf"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+
+    assert body["status"] == "valid"
+    assert body["review_required"] is False
+    assert body["review"] is None
+    assert body["review_decision"] is None
+    assert body["result"]["ingestion"]["is_success"] is True
+
+    assert len(temporary_paths) == 1
+    assert not temporary_paths[0].exists()
+    assert str(temporary_paths[0]) not in response.text
+    assert "file_path" not in response.text
+
+
+def test_processing_endpoint_pauses_for_human_review(
+    tmp_path,
+    monkeypatch,
+):
+    request_pdf = tmp_path / "request.pdf"
+    payload = create_pdf_bytes(request_pdf)
+    temporary_paths = []
+
+    def fake_process_invoice(file_path):
+        temporary_paths.append(Path(file_path))
+        return make_pipeline_result(
+            file_path,
+            InvoiceProcessingStatus.NEEDS_REVIEW,
+        )
+
+    monkeypatch.setattr(
+        "docuflow.nodes.process_invoice.process_invoice",
+        fake_process_invoice,
+    )
+
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/documents/process",
+            params={"filename": "invoice.pdf"},
+            content=payload,
+            headers={"content-type": "application/pdf"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+
+    assert body["status"] == "needs_review"
+    assert body["review_required"] is True
+    assert body["review"]["type"] == "invoice_review"
+    assert body["review"]["message"]
+    assert body["review"]["invoice_result"]["status"] == "needs_review"
+
+    assert "file_path" not in response.text
+    assert str(temporary_paths[0]) not in response.text
+    assert len(temporary_paths) == 1
+    assert not temporary_paths[0].exists()

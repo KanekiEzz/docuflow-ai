@@ -13,8 +13,11 @@ def human_review_node(state: InvoiceWorkflowState) -> dict:
     review_response = interrupt(
         {
             "type": "invoice_review",
-            "file_path": state["file_path"],
-            "invoice_result": result.model_dump(mode="json"),
+            # "file_path": state["file_path"],
+            "invoice_result": result.model_dump(
+                mode="json",
+                exclude={"ingestion": {"document": {"file_path"}}},
+            ),
             "message": "Review this invoice and approve or reject it.",
         }
     )

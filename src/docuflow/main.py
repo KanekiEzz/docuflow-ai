@@ -35,7 +35,7 @@ class DocumentIngestionResponse(BaseModel):
 class InvoiceProcessingResponse(BaseModel):
     thread_id: str
     status: InvoiceProcessingStatus
-    result: InvoicePipelineResult
+    result: dict[str, Any]
     review_required: bool
     review: dict[str, Any] | None = None
     review_decision: Literal["approved", "rejected"] | None = None
@@ -51,6 +51,13 @@ app = FastAPI(title="DocuFlow AI")
 
 def get_workflow_config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
+
+def serialize_pipeline_result(result: InvoicePipelineResult) -> dict[str, Any]:
+    """Serialize a pipeline result without exposing internal file paths."""
+    return result.model_dump(
+        mode="json",
+        exclude={"ingestion": {"document": {"file_path"}}},
+    )
 
 
 @app.get("/health")
@@ -165,11 +172,21 @@ async def process_invoice_document(
         return InvoiceProcessingResponse(
             thread_id=thread_id,
             status=result.status,
-            result=result,
+            result=serialize_pipeline_result(result),
             review_required=bool(interrupts),
             review=review_payload,
             review_decision=final_state.get("review_decision"),
         )
+            #         thread_id=thread_id,
+            # status=result.status,
+            # filename=display_filename,
+            # text=result.text,
+            # page_count=result.page_count,
+            # used_ocr=result.used_ocr,
+            # ocr_pages=result.ocr_pages,
+            # metadata=result.metadata,
+            # error_code=result.error_code,
+            # error_message=result.error_message,
 
     finally:
         if upload_path is not None:
