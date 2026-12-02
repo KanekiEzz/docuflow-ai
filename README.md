@@ -179,4 +179,103 @@ docuflow/
                        |
                       END
 
+
+
 ```
+
+
+
+Analyzed pyproject.toml:L1-42
+Analyzed main.py:L1-264
+Analyzed settings.py:L1-28
+Ran list project root and package directory
+Analyzed Makefile:L1-50
+Analyzed README.md:L1-182
+Analyzed .env.example:L1-10
+Analyzed workflow.py:L1-37
+Analyzed test_main.py:L1-376
+Ran list sample invoice PDFs
+Analyzed routing.py:L1-18
+Analyzed .env:L1-10
+
+Here is how to run **DocuFlow AI** and test its API based on [Makefile](file:///Users/kaneki/kaneki/docuflow-ai/Makefile), [main.py](file:///Users/kaneki/kaneki/docuflow-ai/src/docuflow/main.py), and [test_main.py](file:///Users/kaneki/kaneki/docuflow-ai/tests/test_main.py).
+
+---
+
+### 1. Run the Project
+
+1. **Ensure dependencies are installed** (if you haven't already):
+   ```bash
+   make install
+   ```
+   *(Runs `uv sync --all-groups`.)*
+
+2. **Ollama (required only for `/documents/process`)**:
+   Your [.env](file:///Users/kaneki/kaneki/docuflow-ai/.env) is configured for `MODEL_BASE_URL=http://localhost:11434` and `MODEL_NAME=qwen3.5:9b`. Make sure Ollama is running and has that model pulled before calling the full processing endpoint (`/health` and `/documents/ingest` work without Ollama):
+   ```bash
+   ollama serve
+   ollama pull qwen3.5:9b
+   ```
+
+3. **Start the FastAPI server** (binds to `127.0.0.1:8000`):
+   ```bash
+   make run
+   ```
+   *(Runs `uv run python -m docuflow.main`.)*
+
+   For auto-reload during development, you can run uvicorn directly instead:
+   ```bash
+   uv run uvicorn docuflow.main:app --reload --host 127.0.0.1 --port 8000
+   ```
+   Once started, interactive Swagger docs are available at `http://127.0.0.1:8000/docs`.
+
+---
+
+### 2. Test the API
+
+#### Option A: Run Automated Tests (No server or Ollama needed)
+
+- **API endpoint tests only** ([test_main.py](file:///Users/kaneki/kaneki/docuflow-ai/tests/test_main.py)):
+  ```bash
+  uv run pytest tests/test_main.py -v
+  ```
+  This uses FastAPI's `TestClient` and mocks `process_invoice` for the workflow and review endpoints.
+- **Full test suite / lint + tests**:
+  ```bash
+  make test    # uv run pytest -v
+  make check   # ruff lint + pytest
+  ```
+
+#### Option B: Test Live Endpoints with `curl`
+
+With `make run` running in another terminal:
+
+1. **Health check** (`GET /health`):
+   ```bash
+   curl http://127.0.0.1:8000/health
+   ```
+
+2. **PDF ingestion only** (`POST /documents/ingest`):
+   Note that `/documents/ingest` and `/documents/process` expect the **raw PDF binary body** (not `multipart/form-data`) and a `filename` query parameter ending in `.pdf`. You can test with one of the sample files in `data/invoices/`:
+   ```bash
+   curl --data-binary @data/invoices/invoice_51109302.pdf \
+     -H "Content-Type: application/pdf" \
+     "http://127.0.0.1:8000/documents/ingest?filename=invoice_51109302.pdf"
+   ```
+
+3. **Full invoice processing workflow** (`POST /documents/process`, requires Ollama):
+   ```bash
+   curl --data-binary @data/invoices/invoice_51109302.pdf \
+     -H "Content-Type: application/pdf" \
+     "http://127.0.0.1:8000/documents/process?filename=invoice_51109302.pdf"
+   ```
+   Check `review_required` and `thread_id` in the JSON response.
+
+4. **Submit a human review** (`POST /documents/reviews/{thread_id}`), when `review_required` is `true`:
+   ```bash
+   curl -X POST "http://127.0.0.1:8000/documents/reviews/<thread_id>" \
+     -H "Content-Type: application/json" \
+     -d '{"decision": "approved", "feedback": "Verified totals"}'
+   ```
+   - `decision` must be `"approved"` or `"rejected"`.
+   - Note: [workflow.py](file:///Users/kaneki/kaneki/docuflow-ai/src/docuflow/graph/workflow.py#L35-L37) uses `InMemorySaver()`, so paused `thread_id`s are lost if the server restarts.
