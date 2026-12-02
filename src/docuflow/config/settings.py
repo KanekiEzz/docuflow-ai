@@ -5,12 +5,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_name: str = "qwen3.5:9b"
     model_base_url: str = "http://localhost:11434"
-    
+
     database_url: str = "postgresql://kaneki@localhost:5432/docuflow"
     postgres_pool_min_size: int = Field(default=1, ge=1)
     postgres_pool_max_size: int = Field(default=10, ge=1)
-    
-    
+    max_upload_size_mb: int = Field(default=20, gt=0)
+
     ocr_review_confidence_threshold: float = Field(
         default=0.90,
         ge=0,

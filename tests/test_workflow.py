@@ -12,6 +12,7 @@ invoice_workflow = build_invoice_workflow(
     checkpointer=InMemorySaver(),
 )
 
+
 def make_config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
