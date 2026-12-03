@@ -5,6 +5,7 @@ description = "Invoice document processing with PDF ingestion, OCR, and extracti
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.165.0",
     "httpx>=0.28.1",
     "langchain>=1.5.2",
@@ -19,6 +20,7 @@ dependencies = [
     "pydantic-settings>=2.16.3",
     "pymupdf>=2.1",
     "python-multipart>=0.0.34",
+    "sqlalchemy>=2.1.9",
     "uvicorn>=0.54.0",
 ]
 
