@@ -5,8 +5,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 
 from docuflow.config.settings import settings
-from docuflow.database.base import Base
 from docuflow.database import models  # noqa: F401
+from docuflow.database.base import Base
 
 config = context.config
 

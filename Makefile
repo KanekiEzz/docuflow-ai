@@ -1,4 +1,25 @@
-.PHONY: install setup test test-ingestion lint format check run clean
+# PostgreSQL
+POSTGRES_SERVICE := postgresql@17
+POSTGRES_HOST := localhost
+POSTGRES_PORT := 5432
+
+.PHONY: install setup test test-ingestion lint format check run clean db-start db-stop db-restart db-status db-ready
+
+db-start:
+	@brew services start $(POSTGRES_SERVICE)
+
+db-stop:
+	@brew services stop $(POSTGRES_SERVICE)
+
+db-restart:
+	@brew services restart $(POSTGRES_SERVICE)
+
+db-status:
+	@brew services list | grep postgresql
+
+db-ready:
+	@pg_isready -h $(POSTGRES_HOST) -p $(POSTGRES_PORT)
+
 
 # Install project and development dependencies
 install:
