@@ -1,20 +1,87 @@
 # DocuFlow AI
 
-DocuFlow AI processes invoice PDFs. Implemented components include PDF
-validation and ingestion, OCR for pages without embedded text, invoice
-extraction with Ollama, and deterministic invoice calculations and validation.
-The HTTP API currently exposes health and ingestion endpoints; extraction and
-workflow endpoints are not yet available.
+DocuFlow AI is a Python application for extracting structured invoice data from PDF files. It combines PDF text extraction and OCR, Ollama-based semantic extraction, and deterministic invoice validation. A FastAPI service exposes ingestion, processing, and human-review endpoints.
 
-## Requirements
+This is an actively developed project, not a production-ready service. Authentication, durable PDF storage, and automatic persistence of HTTP processing results are not implemented.
 
-- Python 3.12 or 3.13
-- [uv](https://docs.astral.sh/uv/) for dependency management
-- Ollama for live invoice extraction
+## Current status
 
-PaddleOCR may download model files the first time OCR runs.
+| Area | Status | What is present |
+|---|---|---|
+| PDF ingestion and OCR | Implemented | PDF validation, embedded text extraction, OCR for pages without text, page metadata and confidence, and resource limits |
+| Invoice extraction | Implemented | Structured Pydantic output from the configured Ollama model; extraction preserves missing and ambiguous values |
+| Calculations and validation | Implemented | Decimal calculations and deterministic validation findings |
+| HTTP API | Implemented | Health, ingestion, processing, and review endpoints |
+| LangGraph workflow | Implemented, limited routing | Processing and resumable review interrupt; only `NEEDS_REVIEW` results pause for review |
+| PostgreSQL workflow checkpoints | Implemented | The API uses LangGraph's PostgreSQL checkpointer; checkpoints are set up at application startup |
+| Relational invoice persistence | Partially implemented | SQLAlchemy models, an Alembic migration, repository, and atomic persistence helper exist, but the HTTP workflow does not call them |
+| Evaluation | Partially implemented | Synthetic cases and deterministic metrics compare supplied outcomes; no runner calls the model and evaluates it end to end |
+| Additional workflow nodes and decision agent | Scaffolded | Placeholder files exist but are empty; the active graph uses the process and review nodes |
+| Authentication, user accounts, durable PDF storage, Supabase, RAG | Not implemented | These are not available features in the current repository |
 
-## Install
+The workflow currently ends for `INVALID` results instead of routing them to human review. A submitted review decision is stored in workflow state; it does not change the pipeline result's status or write a review record to the relational persistence layer.
+
+No additional roadmap items are confirmed by the current source or configuration. The gaps listed below are follow-up areas, not committed roadmap features.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    Client --> API[FastAPI]
+    API -->|POST /documents/ingest| Ingest[PDF validation, text extraction, OCR]
+    Ingest --> IngestResponse[Ingestion response]
+    API -->|POST /documents/process| Graph[LangGraph workflow]
+    Graph --> Pipeline[Python invoice pipeline]
+    Pipeline --> Ingest
+    Ingest --> Extract[Ollama structured extraction]
+    Extract --> Validate[Decimal calculations and validation]
+    Validate --> Route{Pipeline status}
+    Route -->|needs_review| Interrupt[Human review interrupt]
+    Route -->|valid, invalid, or failed| Result[Processing response]
+    Interrupt <--> Checkpoint[(PostgreSQL checkpoints)]
+    Client -->|POST /documents/reviews/{thread_id}| API
+    API -->|resume decision and feedback| Interrupt
+    Interrupt --> Result
+```
+
+`POST /documents/ingest` runs ingestion directly. `POST /documents/process` runs ingestion, extraction, and validation through the existing Python pipeline inside a small LangGraph workflow. The workflow checkpoints state in PostgreSQL so a paused review can resume after an application restart. The separate SQLAlchemy persistence helper requires a caller-provided durable `storage_key`; it is not connected to uploads or processing requests.
+
+## Technology
+
+- Python 3.12 or 3.13, managed with [uv](https://docs.astral.sh/uv/)
+- FastAPI and Uvicorn for HTTP
+- PyMuPDF and PaddleOCR for PDF text extraction and OCR
+- LangChain and `langchain-ollama` for structured model output from Ollama
+- Pydantic for settings, domain models, and API results
+- LangGraph with `langgraph-checkpoint-postgres` for workflow state
+- PostgreSQL through psycopg; SQLAlchemy and Alembic for the separate invoice persistence layer
+- pytest and Ruff for development
+
+PaddleOCR may download model files on its first use. Live invoice extraction requires a reachable Ollama server and the configured model.
+
+## Repository layout
+
+```text
+src/docuflow/
+├── agents/       # Ollama invoice extraction; decision agent file is empty
+├── config/       # Settings and extraction prompt
+├── database/     # PostgreSQL checkpoint setup and SQLAlchemy persistence
+├── evaluation/   # Synthetic dataset and metric comparison
+├── graph/        # Workflow state, routing, and graph definition
+├── ingestion/    # PDF validation, parsing, OCR, and batch loading
+├── models/       # Document, invoice, line item, party, and workflow models
+├── nodes/        # Active process/review nodes and empty node placeholders
+├── pipeline/     # Ingestion, extraction, and validation orchestration
+├── tools/        # Configured Ollama chat client
+└── validation/   # Decimal calculations and invoice rules
+migrations/       # Alembic schema migration
+tests/            # Unit, API, workflow, and opt-in PostgreSQL integration tests
+data/invoices/    # Sample invoice PDFs
+```
+
+## Setup
+
+Requirements: Python 3.12 or 3.13, uv, PostgreSQL, and (for processing) Ollama.
 
 ```bash
 git clone https://github.com/KanekiEzz/docuflow-ai.git
@@ -23,284 +90,127 @@ uv sync --all-groups
 cp .env.example .env
 ```
 
-## Run the ingestion API
+Edit `.env` and set `DATABASE_URL` to a valid PostgreSQL connection URL. The checked-in example contains placeholder credentials. The API opens a PostgreSQL connection pool and initializes LangGraph checkpoint tables during startup, so PostgreSQL must be available even for the health and ingestion endpoints.
+
+The Makefile's database service targets assume macOS with Homebrew and PostgreSQL 17. Create the database named in `DATABASE_URL` if needed, then apply the relational invoice schema:
 
 ```bash
-uv run python -m docuflow.main
+make db-start
+make db-ready
+createdb docuflow  # only if the database does not already exist
+uv run alembic upgrade head
 ```
 
-The development server binds to `127.0.0.1:8000`. Check it with:
-
-```bash
-curl http://127.0.0.1:8000/health
-```
-
-Submit a PDF as the raw request body and provide its display filename:
-
-```bash
-curl --data-binary @./invoice.pdf \
-  -H 'Content-Type: application/pdf' \
-  'http://127.0.0.1:8000/documents/ingest?filename=invoice.pdf'
-```
-
-Uploads are streamed to a temporary file, subject to the 20 MiB file limit,
-then removed after ingestion. The response includes extracted text, document
-status, OCR page confidence, and structured ingestion errors. This is a local
-development API without authentication or production deployment hardening.
+The Alembic migration creates the SQLAlchemy invoice and validation tables. LangGraph checkpoint tables are initialized separately by the API's PostgreSQL checkpointer at startup. The current API does not write invoice results to the Alembic-managed tables.
 
 ## Configuration
 
-Settings are loaded from `.env` and can also be supplied through environment
-variables.
+Settings are read from `.env` and environment variables. Values below are the defaults in `src/docuflow/config/settings.py`; `.env.example` includes the primary model, OCR, PDF, Ollama, and database variables. The SQLAlchemy pool and upload-size settings can also be set in `.env` even though they are not listed in the example.
 
 | Variable | Default | Purpose |
 |---|---:|---|
-| `MODEL_NAME` | `qwen3.5:9b` | Ollama model used by invoice extraction |
-| `MODEL_BASE_URL` | `http://localhost:11434` | Ollama server URL |
+| `MODEL_NAME` | `qwen3.5:9b` | Ollama model |
+| `MODEL_BASE_URL` | `http://localhost:11434` | Ollama server |
+| `DATABASE_URL` | `postgresql://kaneki@localhost:5432/docuflow` in code; placeholder in `.env.example` | PostgreSQL URL used by checkpointing and SQLAlchemy |
+| `POSTGRES_POOL_MIN_SIZE` / `POSTGRES_POOL_MAX_SIZE` | `1` / `10` | LangGraph psycopg pool bounds |
+| `SQLALCHEMY_POOL_SIZE` / `SQLALCHEMY_MAX_OVERFLOW` | `5` / `5` | SQLAlchemy connection pool bounds |
+| `SQLALCHEMY_POOL_TIMEOUT_SECONDS` | `30` | SQLAlchemy pool wait limit |
+| `MAX_UPLOAD_SIZE_MB` | `20` | HTTP upload size limit |
 | `OCR_REVIEW_CONFIDENCE_THRESHOLD` | `0.90` | OCR page confidence below which ingestion needs review |
-| `MAX_PDF_PAGES` | `200` | Maximum accepted page count |
-| `MAX_PDF_PAGE_DIMENSION_POINTS` | `14400` | Maximum width or height for each page, in PDF points |
-| `MAX_PDF_RENDERED_PIXELS` | `100000000` | Total estimated pixels for selected OCR pages |
-| `OLLAMA_CONNECT_TIMEOUT_SECONDS` | `5` | Ollama HTTP connection timeout |
-| `OLLAMA_READ_TIMEOUT_SECONDS` | `120` | Ollama HTTP read and write timeout |
-| `OLLAMA_MAX_RETRIES` | `2` | Retries after the first attempt for transient failures only |
+| `MAX_PDF_PAGES` | `200` | PDF page-count limit |
+| `MAX_PDF_PAGE_DIMENSION_POINTS` | `14400` | Maximum page width or height in PDF points |
+| `MAX_PDF_RENDERED_PIXELS` | `100000000` | Pixel budget for pages selected for OCR |
+| `OLLAMA_CONNECT_TIMEOUT_SECONDS` | `5` | Ollama connection timeout |
+| `OLLAMA_READ_TIMEOUT_SECONDS` | `120` | Ollama read and write timeout |
+| `OLLAMA_MAX_RETRIES` | `2` | Retries after the first attempt for transient errors |
 | `OLLAMA_RETRY_BACKOFF_SECONDS` | `0.25` | Initial exponential retry delay |
 
-OCR confidence below threshold or unavailable confidence routes the parsed
-document to `NEEDS_REVIEW`; it does not reject the document. The file-size
-limit is currently a fixed 20 MiB. OCR confidence is an operational signal,
-not a calibrated measure of extraction accuracy.
+Low or unavailable OCR confidence marks a successfully parsed document `NEEDS_REVIEW`; it does not reject it. OCR confidence is an operational signal, not a calibrated measure of extraction accuracy. The file upload limit is configurable; PDF page, dimension, and OCR render limits are also configurable.
 
-## Implemented pipeline
+## Run the application
 
-```text
-PDF validation and parsing
-  → OCR for pages without embedded text
-  → Invoice extraction (Ollama)
-  → Deterministic invoice calculations and validation
-```
-
-Invoice extraction and validation are callable Python APIs. LangGraph
-orchestration, extraction endpoints, persistent human review, and an
-end-to-end model evaluation runner remain deferred. The synthetic evaluation
-dataset and metric comparison API are deterministic and do not invoke Ollama.
-
-## Monetary calculation policy
-
-Monetary calculations use `Decimal` and round each line's net amount, tax, and
-gross amount to two decimal places with `ROUND_HALF_UP` before summing rounded
-line values. This fixed two-decimal policy applies regardless of currency;
-currency-specific minor-unit precision is not currently supported. Invoice
-validation uses an absolute default tolerance of `0.01`: a difference equal to
-one cent is accepted, and a larger difference is reported as a mismatch.
-Callers may explicitly override the validation tolerance.
-
-## Development
+Start Ollama and fetch the configured model when using invoice processing:
 
 ```bash
-make test       # Run the test suite
-make lint       # Check Python style with Ruff
-make format     # Format Python files with Ruff
-make check      # Run lint and tests
+ollama serve
+ollama pull qwen3.5:9b
 ```
 
-The test suite uses generated temporary PDF fixtures; it does not require the
-project's sample PDFs.
+Start the API with Uvicorn:
 
-## Project layout and status
-
-```text
-src/docuflow/
-├── agents/       # Invoice extraction and decision scaffolding
-├── config/       # Prompts and validated settings
-├── evaluation/   # Synthetic invoice ground truth and metric comparison
-├── graph/        # LangGraph scaffolding (not implemented)
-├── ingestion/    # PDF validation, parsing, and OCR
-├── models/       # Document, invoice, line-item, and workflow models
-├── nodes/        # Workflow node scaffolding
-├── tools/        # Ollama client
-└── validation/   # Decimal invoice calculations and validation
-
-tests/            # Focused unit and API tests
+```bash
+uv run uvicorn docuflow.main:app --host 127.0.0.1 --port 8000
 ```
 
-The current FastAPI application provides health and PDF-ingestion endpoints.
-Extraction endpoints, human-review persistence, LangGraph orchestration, and
-an end-to-end model evaluation runner remain future work.
+Interactive OpenAPI documentation is available at `http://127.0.0.1:8000/docs`. The Makefile's `run` target currently executes `python -m docuflow.main`, but `main.py` has no module launcher; use the Uvicorn command above.
 
+## HTTP API
 
-```
-docuflow/
-│
-├── ingestion/
-│   ├── loader.py
-│   ├── pdf_parser.py
-│   └── ocr.py
-│
-├── agents/
-│   └── extraction_agent.py
-│
-├── validation/
-│   ├── invoice_validator.py
-│   └── calculations.py
-│
-├── pipeline/
-│   ├── invoice_pipeline.py
-│   ├── results.py
-│   └── errors.py
-│
-└── models/
-    ├── invoice.py
-    └── document.py
+All uploads use `multipart/form-data` with a `file` field. The filename must end in `.pdf`; the file is streamed to a temporary path and removed after processing.
 
+| Method and path | Inputs | Behavior |
+|---|---|---|
+| `GET /health` | — | Returns `{"status":"ok"}`; this is not a database readiness check |
+| `POST /documents/ingest` | Multipart `file` | Validates and parses the PDF; returns extracted text, status, page count, OCR details, metadata, and structured errors |
+| `POST /documents/process?thread_id=...` | Multipart `file`; required `thread_id` query parameter | Runs the pipeline and returns its result; may pause when the result needs review |
+| `POST /documents/reviews/{thread_id}` | JSON `{"decision":"approved"|"rejected","feedback":"..."}` | Resumes a workflow that is waiting for review |
 
-             START
-               |
-        [Validate Document]
-               |
-        [Ingest PDF + OCR]
-               |
-        [Check Ingestion]
-          /          \
-       Failed      Continue
-         |             |
-       [END]    [Extract Invoice]
-                       |
-                [Validate Invoice]
-                       |
-                [Decision Agent]
-                 /     |      \
-              Valid  Review  Invalid
-                |      |       |
-               END [Human     END
-                    Review]
-                       |
-                 [Apply Review]
-                       |
-                      END
+Example ingestion request:
 
-
-
+```bash
+curl -F 'file=@invoice.pdf;type=application/pdf' \
+  http://127.0.0.1:8000/documents/ingest
 ```
 
+Example processing and review requests:
 
+```bash
+curl -F 'file=@invoice.pdf;type=application/pdf' \
+  'http://127.0.0.1:8000/documents/process?thread_id=invoice-001'
 
-Analyzed pyproject.toml:L1-42
-Analyzed main.py:L1-264
-Analyzed settings.py:L1-28
-Ran list project root and package directory
-Analyzed Makefile:L1-50
-Analyzed README.md:L1-182
-Analyzed .env.example:L1-10
-Analyzed workflow.py:L1-37
-Analyzed test_main.py:L1-376
-Ran list sample invoice PDFs
-Analyzed routing.py:L1-18
-Analyzed .env:L1-10
+curl -X POST http://127.0.0.1:8000/documents/reviews/invoice-001 \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"approved","feedback":"Reviewed invoice totals."}'
+```
 
-Here is how to run **DocuFlow AI** and test its API based on [Makefile](file:///Users/kaneki/kaneki/docuflow-ai/Makefile), [main.py](file:///Users/kaneki/kaneki/docuflow-ai/src/docuflow/main.py), and [test_main.py](file:///Users/kaneki/kaneki/docuflow-ai/tests/test_main.py).
+The API has no authentication or authorization. Processing calls Ollama. A review can be submitted only while a workflow is paused; valid, invalid, and failed pipeline results currently end without a review interrupt.
 
----
+Ingestion failures are returned in the ingestion response's `is_success`, `error_code`, and `error_message` fields. Processing returns `thread_id`, `status`, `result`, and `review_pending`. Request-level errors include 422 for an invalid PDF filename or request, 413 for an oversized upload, 404 for an unknown review thread, and 409 when the thread is not waiting for review.
 
-### 1. Run the Project
+## Tests and code quality
 
-1. **Ensure dependencies are installed** (if you haven't already):
-   ```bash
-   make install
-   ```
-   *(Runs `uv sync --all-groups`.)*
+```bash
+make test
+make test-ingestion
+make test-models
+make test-validation
+make test-pipeline
+uv run pytest tests/test_main.py -v
+uv run ruff check .
+uv run ruff format --check .
+```
 
-2. **Ollama (required only for `/documents/process`)**:
-   Your [.env](file:///Users/kaneki/kaneki/docuflow-ai/.env) is configured for `MODEL_BASE_URL=http://localhost:11434` and `MODEL_NAME=qwen3.5:9b`. Make sure Ollama is running and has that model pulled before calling the full processing endpoint (`/health` and `/documents/ingest` work without Ollama):
-   ```bash
-   ollama serve
-   ollama pull qwen3.5:9b
-   ```
+Most unit, API, and workflow tests use generated fixtures or mocks and do not call Ollama. PostgreSQL integration tests are opt-in and need a configured, migrated database:
 
-3. **Start the FastAPI server** (binds to `127.0.0.1:8000`):
-   ```bash
-   make run
-   ```
-   *(Runs `uv run python -m docuflow.main`.)*
+```bash
+DOCUFLOW_RUN_POSTGRES_INTEGRATION=1 uv run pytest tests/integration -v
+```
 
-   For auto-reload during development, you can run uvicorn directly instead:
-   ```bash
-   uv run uvicorn docuflow.main:app --reload --host 127.0.0.1 --port 8000
-   ```
-   Once started, interactive Swagger docs are available at `http://127.0.0.1:8000/docs`.
+`make lint` runs Ruff's check and then `ruff check --fix`; the latter can modify Python files. `make check` invokes that target before the test suite. The direct Ruff check shown above does not apply fixes.
 
----
+## Limitations and follow-up work
 
-### 2. Test the API
+- No authentication, authorization, user accounts, or tenant isolation.
+- Uploaded PDFs are temporary; no object-storage integration retains source files.
+- The relational persistence helper is not called by the HTTP processing flow and requires an external durable storage key.
+- The workflow routes only `NEEDS_REVIEW` to a reviewer. Whether and how `INVALID` results should pause remains to be resolved in workflow policy.
+- Review decisions and feedback are stored in workflow checkpoint state, but are not connected to the relational invoice persistence layer.
+- The evaluation package scores supplied outcomes against a small synthetic dataset; it does not run extraction or provide an end-to-end evaluation command.
+- `make run` does not currently start Uvicorn; use the direct Uvicorn command above.
+- The local development API has no production deployment hardening or evidence here for production readiness or scalability.
 
-#### Option A: Run Automated Tests (No server or Ollama needed)
+The repository also contains older workflow diagrams under `public/`; use the implementation and this README for current behavior.
 
-- **API endpoint tests only** ([test_main.py](file:///Users/kaneki/kaneki/docuflow-ai/tests/test_main.py)):
-  ```bash
-  uv run pytest tests/test_main.py -v
-  ```
-  This uses FastAPI's `TestClient` and mocks `process_invoice` for the workflow and review endpoints.
-- **Full test suite / lint + tests**:
-  ```bash
-  make test    # uv run pytest -v
-  make check   # ruff lint + pytest
-  ```
+## Contributing
 
-#### Option B: Test Live Endpoints with `curl`
-
-With `make run` running in another terminal:
-
-1. **Health check** (`GET /health`):
-   ```bash
-   curl http://127.0.0.1:8000/health
-   ```
-
-2. **PDF ingestion only** (`POST /documents/ingest`):
-   Note that `/documents/ingest` and `/documents/process` expect the **raw PDF binary body** (not `multipart/form-data`) and a `filename` query parameter ending in `.pdf`. You can test with one of the sample files in `data/invoices/`:
-   ```bash
-   curl --data-binary @data/invoices/invoice_51109302.pdf \
-     -H "Content-Type: application/pdf" \
-     "http://127.0.0.1:8000/documents/ingest?filename=invoice_51109302.pdf"
-   ```
-
-3. **Full invoice processing workflow** (`POST /documents/process`, requires Ollama):
-   ```bash
-   curl --data-binary @data/invoices/invoice_51109302.pdf \
-     -H "Content-Type: application/pdf" \
-     "http://127.0.0.1:8000/documents/process?filename=invoice_51109302.pdf"
-   ```
-   Check `review_required` and `thread_id` in the JSON response.
-
-4. **Submit a human review** (`POST /documents/reviews/{thread_id}`), when `review_required` is `true`:
-   ```bash
-   curl -X POST "http://127.0.0.1:8000/documents/reviews/<thread_id>" \
-     -H "Content-Type: application/json" \
-     -d '{"decision": "approved", "feedback": "Verified totals"}'
-   ```
-   - `decision` must be `"approved"` or `"rejected"`.
- 
-
- - Note: [workflow.py](file:///Users/kaneki/kaneki/docuflow-ai/src/docuflow/graph/workflow.py#L35-L37) uses `InMemorySaver()`, so paused `thread_id`s are lost if the server restarts.
-
-
-1. PostgreSQL: where do we use it?
-    PostgreSQL is the actual relational database.
-    Feature	What PostgreSQL stores
-    LangGraph	Checkpoints, workflow state, interrupts
-    Users	User-related application records
-    Invoices	Invoice number, vendor, totals
-    Validation	Findings, status, evidence
-    Reviews	Decisions and feedback
-    Conversations	Chat history and thread ownership
-    RAG	Embeddings through pgvector
-
-2. Supabase: where do we use it?
-    Supabase service	Where we'll use it
-    Supabase Auth	Signup, login, JWT
-    Supabase Database	Hosted PostgreSQL
-    Supabase Storage	Store uploaded PDF files
-    pgvector	Store and search document embeddings
-    Row Level Security	Restrict database records by user
-
-
-
+Read [AGENTS.md](AGENTS.md) before making changes. Keep the implemented and planned boundaries clear, preserve monetary precision and source-supported values, add or update tests for behavior changes, and avoid modifying unrelated files or sample PDFs.
