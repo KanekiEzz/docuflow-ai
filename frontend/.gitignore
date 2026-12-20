@@ -1,0 +1,12 @@
+node_modules/
+.pnpm-store/
+.next-env.d.ts
+next-env.d.ts
+*.tsbuildinfo
+.next/
+out/
+dist/
+.turbo/
+.env*
+!.env.example
+pnpm-debug.log*
